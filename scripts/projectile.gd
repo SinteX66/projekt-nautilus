@@ -6,6 +6,7 @@ var shooter
 var vel := Vector2.ZERO
 var dmg := 5.0
 var life := 1.6
+var friendly := false   # true = vom Helden geworfen, trifft Monster
 
 
 func _ready() -> void:
@@ -25,6 +26,13 @@ func _physics_process(delta: float) -> void:
 	life -= delta
 	if life <= 0.0 or main.world.blocked(position):
 		queue_free()
+		return
+	if friendly:
+		for e in main.enemies_near(position, 80.0):
+			if e.hp > 0.0 and position.distance_to(e.position) < e.radius + 8.0:
+				e.take_damage(dmg, shooter, false)
+				queue_free()
+				return
 		return
 	for t in get_tree().get_nodes_in_group("targets"):
 		if t.is_dead():

@@ -639,6 +639,42 @@ func _run_autotest() -> void:
 	_check(inv.sel < inv.NSLOT, "Links vom Raster geht es zur Ausrüstung")
 	inv.close_inv()
 	_check(not get_tree().paused, "Inventar schließt")
+	print("=== Fähigkeiten ===")
+	player.st = player.max_st
+	var slots0: Array = player.ab.slots()
+	_check(slots0[0] == "spalter" and slots0[2] == "zweiter_atem", "Axt gibt Axt-Fähigkeiten, Rasse ihre eigene")
+	_check(player.ab.use(1).begins_with("Blutende Wunde: braucht"), "Zweite Waffen-Fähigkeit erst ab Stufe 10")
+	var wv = _spawn_enemy("goblin", 3, player.position + Vector2(36, 0), -1)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.facing = Vector2.RIGHT
+	var ghp: float = wv.hp
+	_check(player.ab.use(0) == "", "Spalter wird ausgelöst")
+	_check(not is_instance_valid(wv) or wv.hp < ghp, "Spalter macht Schaden")
+	_check(player.ab.use(0).contains("lädt"), "Abklingzeit verhindert Dauerfeuer")
+	player.hp = player.max_hp * 0.5
+	player.ab.use(2)
+	_check(player.hp > player.max_hp * 0.7, "Zweiter Atem heilt")
+	for wsk in Data.WEAPON_SKILLS:
+		player.skills[wsk]["lvl"] = 10
+	for wid in ["schwert_eisen", "axt", "dolch", "speer", "zweihaender"]:
+		player.strength = 20
+		player.add_item(wid, 0, 1, false)
+		player.use_inventory(player.inventory.size() - 1)
+		for k in 2:
+			_spawn_enemy("goblin", 3, player.position + Vector2(50, 10), -1)
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+			player.st = player.max_st
+			player.ab.cd.clear()
+			var why: String = player.ab.use(k)
+			_check(why == "", "%s funktioniert" % Data.ABILITIES[player.ab.slots()[k]]["name"])
+			for f in 30:
+				await get_tree().physics_frame
+	_clear_enemies_near(player.position, 400.0)
+	for wsk in Data.WEAPON_SKILLS:
+		player.skills[wsk]["lvl"] = 1
+	player.strength = 6
 	print("=== Charakter-Editor ===")
 	creation.open_editor(false)
 	_check(get_tree().paused and creation.open, "Charakter-Editor öffnet und pausiert")
@@ -652,6 +688,8 @@ func _run_autotest() -> void:
 	creation.change(10, 1)
 	_check(not creation.open and not get_tree().paused, "Editor schließt mit Start")
 	_check(player.race == "elf" and player.agility == agi0 + 4, "Elfen-Startpaket wird angewendet")
+	player.ab.cd.clear()
+	_check(player.ab.slots()[2] == "mondschritt" and player.ab.use(2) == "" and player.is_hidden(), "Elfen-Mondschritt macht unsichtbar")
 	var ltex: Texture2D = player.look_texture()
 	_check(not HeroLook.build_image("mensch", HeroLook.default_look()).is_invisible(), "Bausteine werden geladen (auch ohne Import)")
 	_check(ltex != null and ltex.get_width() == 104 and ltex.get_height() == 36, "Heldenbild wird aus Bausteinen gebaut")
@@ -932,4 +970,16 @@ func _run_shots() -> void:
 	player.position = world.camp_pos + Vector2(60, 60)
 	await get_tree().create_timer(1.0).timeout
 	await _shot("19_held_im_dorf")
+	player.position = Vector2(1500, world.road_y(1500))
+	_clear_enemies_near(player.position, 600.0)
+	player.skills["schwert"]["lvl"] = 4
+	for i in 4:
+		var ge = _spawn_enemy("goblin", 2, player.position + Vector2(40, 0).rotated(i * PI / 2.0), -1)
+		ge.stun(3.0)
+	await get_tree().create_timer(0.6).timeout
+	player.st = player.max_st
+	player.ab.use(0)
+	player.ab.use(2)
+	await get_tree().create_timer(0.12).timeout
+	await _shot("20_faehigkeiten")
 	get_tree().quit()

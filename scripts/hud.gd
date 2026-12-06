@@ -390,6 +390,7 @@ func _draw() -> void:
 			draw_rect(Rect2(0, 0, w, vs.y), c)
 			draw_rect(Rect2(vs.x - w, 0, w, vs.y), c)
 	_draw_player_panel(p)
+	_draw_ability_bar(vs, p)
 	_draw_village(vs)
 	_draw_log(vs)
 	_to(Vector2(vs.x - 720, vs.y - 14), "Esc: Menü   ·   I: Inventar   ·   M: Karte   ·   Tab: Status   ·   F1: Steuerung", 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 705)
@@ -449,6 +450,44 @@ func _draw_player_panel(p) -> void:
 	_t(Vector2(28, 154), "%d Gold" % p.gold, 12, Color(1, 0.85, 0.3), HORIZONTAL_ALIGNMENT_RIGHT, 312)
 
 
+# Fähigkeiten-Leiste unten in der Mitte (Tasten 1–4 / Steuerkreuz)
+func _draw_ability_bar(vs: Vector2, p) -> void:
+	var sl: Array = p.ab.slots()
+	var keys := ["1", "2", "3", "4"]
+	var w := 92.0
+	var x0 := vs.x / 2.0 - (w * 4.0 + 18.0) / 2.0
+	var y0 := vs.y - 74.0
+	for i in 4:
+		var r := Rect2(x0 + i * (w + 6.0), y0, w, 50)
+		var id: String = sl[i]
+		draw_rect(r, Color(0.05, 0.055, 0.08, 0.85))
+		var border := Color(GOLD, 0.5)
+		if id == "":
+			_t(r.position + Vector2(0, 31), "Beruf (bald)" if i == 3 else "—", 11, Color(DIM, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w)
+		else:
+			var a: Dictionary = Data.ABILITIES[id]
+			var ok: bool = p.ab.unlocked(id)
+			var cdv: float = p.ab.cooldown(id)
+			var col := TXT if ok else Color(DIM, 0.7)
+			if ok and cdv <= 0.0 and p.st >= float(a["cost"]):
+				border = GOLD
+			if float(p.ab.flash.get(id, 0.0)) > 0.0:
+				draw_rect(r, Color(1, 0.9, 0.5, 0.35))
+			_t(r.position + Vector2(0, 24), a["name"], 12, col, HORIZONTAL_ALIGNMENT_CENTER, w)
+			if not ok:
+				_t(r.position + Vector2(0, 41), "ab Stufe %d" % a["req"], 10, Color(1, 0.55, 0.45, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
+			elif cdv > 0.0:
+				var frac: float = cdv / float(a["cd"])
+				draw_rect(Rect2(r.position.x, r.position.y, w * frac, 50), Color(0, 0, 0, 0.55))
+				_t(r.position + Vector2(0, 42), "%d s" % ceili(cdv), 12, Color(1, 0.85, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
+			elif float(a["cost"]) > 0.0:
+				_t(r.position + Vector2(0, 42), "%d Ausdauer" % int(a["cost"]), 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
+			else:
+				_t(r.position + Vector2(0, 42), "Rasse", 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
+		draw_rect(r, border, false, 1.5)
+		_t(r.position + Vector2(5, 13), keys[i], 11, GOLD)
+
+
 func _draw_village(vs: Vector2) -> void:
 	var all_npcs = get_tree().get_nodes_in_group("npcs")
 	var npcs = all_npcs.slice(0, 6)
@@ -501,6 +540,7 @@ func _draw_help(vs: Vector2) -> void:
 		["Blocken (halten)", "Rechte Maustaste / K", "RB / LT"],
 		["Ausweichrolle", "Leertaste / Umschalt", "A / B"],
 		["Heiltrank trinken", "Q", "Rechten Stick drücken"],
+		["Fähigkeiten", "1  2  3  4", "Steuerkreuz"],
 		["Inventar", "I", "Y"],
 		["Wegstein: Reisen", "E", "Y (am Wegstein)"],
 		["Weltkarte", "M", "Ansicht-Taste (Back)"],

@@ -155,6 +155,44 @@ const SKILLS := {
 	"verteidigung": {"name": "Verteidigung", "desc": "steigt durch erlittene Treffer · weniger Schaden"},
 }
 
+# ---------- Aktive Fähigkeiten ----------
+# Tasten 1–4 (Controller: Steuerkreuz). Platz 1+2 = Fähigkeiten der angelegten Waffe
+# (freigeschaltet über die Waffen-Fertigkeit), Platz 3 = Rassen-Fähigkeit, Platz 4 = Beruf (später).
+# cost = Ausdauer, cd = Abklingzeit in Sekunden, req = nötige Stufe der Waffen-Fertigkeit, mult = Schaden × Angriffskraft
+const ABILITIES := {
+	"wirbelhieb": {"name": "Wirbelhieb", "short": "Wirbel", "cost": 20.0, "cd": 6.0, "req": 1, "mult": 1.3,
+		"desc": "Ein Hieb im Kreis trifft alle Gegner um dich herum."},
+	"durchbohren": {"name": "Durchbohren", "short": "Bohren", "cost": 25.0, "cd": 10.0, "req": 10, "mult": 1.8,
+		"desc": "Du stürmst nach vorn und triffst alles auf deinem Weg."},
+	"spalter": {"name": "Spalter", "short": "Spalter", "cost": 20.0, "cd": 7.0, "req": 1, "mult": 2.2,
+		"desc": "Ein wuchtiger Schlag, der den Gegner taumeln lässt."},
+	"blutende_wunde": {"name": "Blutende Wunde", "short": "Blutung", "cost": 20.0, "cd": 12.0, "req": 10, "mult": 1.0,
+		"desc": "Trifft vor dir und lässt die Getroffenen 6 Sekunden bluten."},
+	"schattenschritt": {"name": "Schattenschritt", "short": "Schatten", "cost": 15.0, "cd": 8.0, "req": 1, "mult": 0.0,
+		"desc": "Du springst hinter den nächsten Gegner. Dein nächster Treffer ist kritisch."},
+	"giftklinge": {"name": "Giftklinge", "short": "Gift", "cost": 15.0, "cd": 18.0, "req": 10, "mult": 0.0,
+		"desc": "8 Sekunden lang vergiften deine Treffer den Gegner."},
+	"sturmstoss": {"name": "Sturmstoß", "short": "Stoß", "cost": 18.0, "cd": 6.0, "req": 1, "mult": 1.5,
+		"desc": "Ein weiter Stoß in einer Linie, der Gegner zurückwirft."},
+	"wurfspeer": {"name": "Wurfspeer", "short": "Wurf", "cost": 20.0, "cd": 8.0, "req": 10, "mult": 2.0,
+		"desc": "Du schleuderst einen Speer weit nach vorn."},
+	"erdbeben": {"name": "Erdbeben", "short": "Beben", "cost": 30.0, "cd": 10.0, "req": 1, "mult": 1.6,
+		"desc": "Ein Schlag auf den Boden lässt alle Gegner vor dir taumeln."},
+	"wirbelwind": {"name": "Wirbelwind", "short": "Wind", "cost": 35.0, "cd": 14.0, "req": 10, "mult": 0.8,
+		"desc": "2 Sekunden lang drehst du dich und triffst immer wieder alles um dich."},
+	"zweiter_atem": {"name": "Zweiter Atem", "short": "Atem", "cost": 0.0, "cd": 60.0, "req": 0, "mult": 0.0,
+		"desc": "Menschen geben nicht auf: heilt 25 % Leben und füllt die Ausdauer."},
+	"mondschritt": {"name": "Mondschritt", "short": "Mond", "cost": 0.0, "cd": 30.0, "req": 0, "mult": 0.0,
+		"desc": "Elfen verschwinden im Licht: ein weiter Sprung, danach 3 Sekunden unsichtbar."},
+	"steinhaut": {"name": "Steinhaut", "short": "Stein", "cost": 0.0, "cd": 40.0, "req": 0, "mult": 0.0,
+		"desc": "Zwerge sind hart wie Fels: 6 Sekunden lang 60 % weniger Schaden."},
+}
+const WEAPON_ABILITIES := {
+	"schwert": ["wirbelhieb", "durchbohren"], "axt": ["spalter", "blutende_wunde"], "dolch": ["schattenschritt", "giftklinge"],
+	"speer": ["sturmstoss", "wurfspeer"], "zweihand": ["erdbeben", "wirbelwind"],
+}
+const RACE_ABILITY := {"mensch": "zweiter_atem", "elf": "mondschritt", "zwerg": "steinhaut"}
+
 
 # Tastenbelegung. Tastatur/Maus und Controller (Xbox-Belegung; PlayStation entsprechend).
 static func setup_input() -> void:
@@ -169,10 +207,15 @@ static func setup_input() -> void:
 	_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
 	_axis("move_up", JOY_AXIS_LEFT_Y, -1.0)
 	_axis("move_down", JOY_AXIS_LEFT_Y, 1.0)
-	_joy("move_up", JOY_BUTTON_DPAD_UP)
-	_joy("move_down", JOY_BUTTON_DPAD_DOWN)
-	_joy("move_left", JOY_BUTTON_DPAD_LEFT)
-	_joy("move_right", JOY_BUTTON_DPAD_RIGHT)
+	# Fähigkeiten: Tasten 1–4, Controller-Steuerkreuz (links, oben, rechts, unten)
+	_keys("ability_1", [KEY_1])
+	_keys("ability_2", [KEY_2])
+	_keys("ability_3", [KEY_3])
+	_keys("ability_4", [KEY_4])
+	_joy("ability_1", JOY_BUTTON_DPAD_LEFT)
+	_joy("ability_2", JOY_BUTTON_DPAD_UP)
+	_joy("ability_3", JOY_BUTTON_DPAD_RIGHT)
+	_joy("ability_4", JOY_BUTTON_DPAD_DOWN)
 	# Kampf
 	_keys("attack", [KEY_J])
 	_mouse("attack", MOUSE_BUTTON_LEFT)

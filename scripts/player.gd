@@ -3,6 +3,7 @@ extends CharacterBody2D
 
 const Data = preload("res://scripts/data.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const Abilities = preload("res://scripts/abilities.gd")
 const RADIUS := 14.0
 const ATTACK_TIME := 0.34
 const DODGE_TIME := 0.32
@@ -28,6 +29,8 @@ var inventory := []          # Liste von Gegenständen: {"id", "rarity", "count"
 var equipment := {"weapon": null, "head": null, "body": null, "trinket": null}
 var bonus := {"strength": 0, "vitality": 0, "agility": 0, "hp": 0.0, "def": 0.0, "speed": 0.0}
 var potion_cd := 0.0
+var ab              # aktive Fähigkeiten (abilities.gd)
+var dash_mult := 1.0   # weitere Rolle bei Sprung-Fähigkeiten
 
 var atk_t := -1.0
 var atk_hit_done := false
@@ -61,6 +64,7 @@ func _ready() -> void:
 	add_child(cs)
 	for id in Data.SKILL_ORDER:
 		skills[id] = {"lvl": 1, "xp": 0.0}
+	ab = Abilities.new(self)
 	equipment["weapon"] = {"id": "schwert_rostig", "rarity": 0, "count": 1}
 	add_item("heiltrank", 0, 2, false)
 	recompute()
@@ -129,6 +133,11 @@ func is_dead() -> bool:
 	return downed
 
 
+# Mondschritt: Monster sehen den Helden nicht
+func is_hidden() -> bool:
+	return ab != null and ab.hidden_t > 0.0
+
+
 # ---------- Eingabe (Tastatur/Maus/Gamepad, oder Test-Bot) ----------
 func _move_input() -> Vector2:
 	if main.autotest:
@@ -164,6 +173,13 @@ func _physics_process(delta: float) -> void:
 	potion_cd = maxf(0.0, potion_cd - delta)
 	if _just("potion"):
 		use_potion()
+	ab.tick(delta)
+	if dodge_t < 0.0 and stagger_t <= 0.0:
+		for i in 4:
+			if _just("ability_%d" % (i + 1)):
+				var why: String = ab.use(i)
+				if why != "":
+					main.float_text(position + Vector2(0, -44), why, Color(0.85, 0.85, 0.85), 12)
 	exhausted_t = maxf(0.0, exhausted_t - delta)
 	var mv := _move_input()
 	var lock = main.nearest_enemy(position, 230.0)
@@ -174,9 +190,10 @@ func _physics_process(delta: float) -> void:
 		velocity = velocity.move_toward(Vector2.ZERO, 900.0 * delta)
 	elif dodge_t >= 0.0:
 		dodge_t += delta
-		velocity = dodge_dir * (120.0 + 520.0 * (1.0 - dodge_t / DODGE_TIME))
+		velocity = dodge_dir * (120.0 + 520.0 * (1.0 - dodge_t / DODGE_TIME)) * dash_mult
 		if dodge_t >= DODGE_TIME:
 			dodge_t = -1.0
+			dash_mult = 1.0
 			collision_mask = 1 | 4
 	else:
 		var want_block := _held("block") and atk_t < 0.0
@@ -214,7 +231,7 @@ func _physics_process(delta: float) -> void:
 			if atk_t >= ATTACK_TIME / weapon_speed():
 				atk_t = -1.0
 		else:
-			var spd := move_speed() * (0.45 if blocking else 1.0)
+			var spd := move_speed() * (0.45 if blocking else 1.0) * (0.6 if ab.spin_t > 0.0 else 1.0)
 			velocity = mv * spd
 			if blocking and lock != null:
 				facing = (lock.position - position).normalized()
@@ -248,7 +265,8 @@ func _do_hit() -> void:
 		if to.length() > e.radius + 6.0 and facing.dot(to.normalized()) < cos(weapon_stat("arc")):
 			continue
 		var dmg := attack_power() * randf_range(0.88, 1.12)
-		var crit := randf() < crit_chance()
+		var crit: bool = ab.next_crit_t > 0.0 or randf() < crit_chance()
+		ab.next_crit_t = 0.0
 		if crit:
 			dmg *= 1.6
 		if riposte_t > 0.0:
@@ -260,6 +278,8 @@ func _do_hit() -> void:
 		var g: float = clamp(1.0 + (e.level - level) * 0.15, 0.3, 2.0)
 		gain_skill(weapon_skill(), g)
 		e.take_damage(dmg, self, crit)
+		if ab.poison_t > 0.0 and is_instance_valid(e) and e.hp > 0.0:
+			e.add_dot(attack_power() * 0.25, 5.0, self)
 
 
 # Wird von Monstern aufgerufen. Ergebnis: "dodge", "perfect", "block", "guardbreak", "hit"
@@ -307,6 +327,7 @@ func take_hit(attacker, dmg: float, unblockable: bool) -> String:
 
 
 func _apply_damage(d: float) -> void:
+	d *= ab.damage_mult()
 	if d <= 0.0:
 		return
 	hp -= d

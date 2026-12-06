@@ -47,6 +47,10 @@ var fled := false
 var scan_t := 0.0
 var token_t := 0.0
 var stun_time := 0.0
+var dot_dps := 0.0     # Schaden über Zeit (Blutung, Gift)
+var dot_t := 0.0
+var dot_from = null
+var dot_tick := 0.0
 var enraged := false
 var face := Vector2.RIGHT
 var anim := 0.0
@@ -97,7 +101,15 @@ func _physics_process(delta: float) -> void:
 	state_t += delta
 	anim += delta
 	flash = maxf(0.0, flash - delta)
-	if target != null and (not is_instance_valid(target) or target.is_dead()):
+	if dot_t > 0.0:
+		dot_t -= delta
+		dot_tick -= delta
+		if dot_tick <= 0.0:
+			dot_tick = 1.0
+			take_damage(dot_dps, dot_from if is_instance_valid(dot_from) else null, false)
+			if hp <= 0.0:
+				return
+	if target != null and (not is_instance_valid(target) or target.is_dead() or _hidden(target)):
 		_lose_target()
 	var desired := Vector2.ZERO
 	match state:
@@ -160,7 +172,7 @@ func _scan() -> void:
 	var best = null
 	var bd: float = d["aggro"]
 	for t in main.targets_near(position, bd):
-		if t.is_dead():
+		if t.is_dead() or _hidden(t):
 			continue
 		var dist := position.distance_to(t.position)
 		if dist < bd:
@@ -171,7 +183,7 @@ func _scan() -> void:
 
 
 func aggro(t, alert: bool) -> void:
-	if t == null or not is_instance_valid(t) or t.is_dead():
+	if t == null or not is_instance_valid(t) or t.is_dead() or _hidden(t):
 		return
 	if target == t and state != S.IDLE and state != S.RETURN:
 		return
@@ -329,6 +341,18 @@ func _in_sector(tp: Vector2, tr: float, r: float, half: float) -> bool:
 	if to.length() < radius + tr + 4.0:
 		return true
 	return abs(attack_dir.angle_to(to)) <= half
+
+
+func add_dot(dps: float, dur: float, from) -> void:
+	dot_dps = maxf(dot_dps if dot_t > 0.0 else 0.0, dps)
+	dot_t = dur
+	dot_from = from
+	if dot_tick <= 0.0:
+		dot_tick = 1.0
+
+
+func _hidden(t) -> bool:
+	return t.has_method("is_hidden") and t.is_hidden()
 
 
 func stun(t: float) -> void:

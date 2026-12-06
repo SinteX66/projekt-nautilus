@@ -25,6 +25,7 @@ var fireflies: CPUParticles3D
 var night_lights := []      # Fensterlichter, Laternen: an in der Nacht
 var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D or null, "h": Höhe}
 var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
+var fx_list := []          # kurze Effekte von Fähigkeiten: [Art, a, b, r, Restzeit]
 var loots := {}             # instance_id -> Sprite3D (Beute am Boden)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
 var tex_cache := {}
@@ -697,8 +698,12 @@ func _update_body(n, b: Dictionary) -> void:
 		if n.downed:
 			col = Color(0.4, 0.4, 0.45)
 			squash = 0.35
-		if n.atk_t >= 0.0:
+		if n.atk_t >= 0.0 or n.ab.spin_t > 0.0:
 			s.frame = 2
+		if n.ab.stone_t > 0.0:
+			col = col * Color(0.85, 0.8, 0.75)
+		if n.ab.hidden_t > 0.0:
+			col.a = 0.3
 	elif n.is_in_group("npcs"):
 		if n.flash > 0.0:
 			col = Color(2.0, 0.7, 0.7)
@@ -856,9 +861,52 @@ func _draw_fx() -> void:
 			fx_ring(p.position, p.RADIUS + 10.0 + k * 40.0, 4.0, Color(1, 0.85, 0.35, 1.0 - k))
 		if p.riposte_t > 0.0:
 			fx_ring(p.position, p.RADIUS + 4.0, 3.0, Color(1, 0.8, 0.4, 0.5 + 0.3 * sin(t * 12.0)))
+		_draw_ability_fx(p)
 		# kleiner Richtungs-Pfeil unter dem Helden
 		fx_sector(p.position + p.facing * 18.0, fa, 0.5, 10.0, Color(1, 0.95, 0.8, 0.35))
 	fx_mesh.surface_end()
+
+
+func ability_fx(kind: String, a: Vector2, b: Vector2, r: float) -> void:
+	fx_list.append([kind, a, b, r, 0.35])
+
+
+func _draw_ability_fx(p) -> void:
+	var dt := get_physics_process_delta_time()
+	for i in range(fx_list.size() - 1, -1, -1):
+		var f: Array = fx_list[i]
+		f[4] = float(f[4]) - dt
+		if float(f[4]) <= 0.0:
+			fx_list.remove_at(i)
+			continue
+		var k: float = float(f[4]) / 0.35
+		var col := Color(1, 0.9, 0.6, 0.55 * k)
+		match f[0]:
+			"circle":
+				fx_circle(f[1], float(f[3]) * (1.1 - 0.1 * k), Color(col, 0.25 * k), 0.06)
+				fx_ring(f[1], float(f[3]), 5.0, col)
+			"line":
+				fx_line(f[1], f[2], float(f[3]) * 2.0 * k, col)
+			"cone":
+				var dir: Vector2 = (f[2] - f[1])
+				fx_sector(f[1], dir.angle(), 1.0, float(f[3]), Color(1, 0.3, 0.25, 0.45 * k), 0.06)
+			"puff":
+				fx_ring(f[1], float(f[3]) + (1.0 - k) * 30.0, 4.0, Color(0.6, 0.5, 1.0, 0.8 * k))
+	# Dauer-Effekte am Helden
+	var a = p.ab
+	if a.stone_t > 0.0:
+		fx_ring(p.position, p.RADIUS + 12.0, 4.0, Color(0.75, 0.7, 0.6, 0.7))
+	if a.poison_t > 0.0:
+		fx_ring(p.position, p.RADIUS + 6.0, 3.0, Color(0.4, 1.0, 0.35, 0.5 + 0.2 * sin(t * 8.0)))
+	if a.spin_t > 0.0:
+		var sa := t * 14.0
+		fx_ring(p.position, p.weapon_stat("reach") + 14.0, 10.0, Color(1, 1, 1, 0.35), sa, sa + 4.0)
+	if a.next_crit_t > 0.0:
+		fx_ring(p.position, p.RADIUS + 4.0, 3.0, Color(0.7, 0.5, 1.0, 0.7))
+	# blutende / vergiftete Monster
+	for e in main.enemies_near(p.position, 900.0):
+		if e.dot_t > 0.0:
+			fx_ring(e.position, e.radius + 6.0, 3.0, Color(0.8, 0.15, 0.15, 0.6))
 
 
 func _telegraph(e, p) -> void:

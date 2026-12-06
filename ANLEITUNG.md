@@ -24,6 +24,7 @@
 | Blocken (halten) | Rechte Maustaste / K | RB / LT |
 | Ausweichrolle | Leertaste / Umschalt | A / B |
 | Heiltrank trinken | Q | Rechten Stick drücken |
+| Fähigkeiten | 1 2 3 4 | Steuerkreuz |
 | Inventar | I | Y |
 | Wegstein: Reisen | E | Y (am Wegstein) |
 | Weltkarte | M | Ansicht-Taste (Back) |
@@ -35,6 +36,11 @@
 | Neues Spiel | F9 zweimal | über das Menü |
 
 Ein PlayStation-Controller geht auch: Kreuz = A, Kreis = B, Quadrat = X, Dreieck = Y.
+
+## Fähigkeiten (neu in 0.5)
+- Unten in der Mitte siehst du 4 Plätze. Platz 1 und 2 gehören zur angelegten Waffe, Platz 3 zu deiner Rasse, Platz 4 kommt später mit den Berufen.
+- Schwert: Wirbelhieb, Durchbohren · Axt: Spalter, Blutende Wunde · Dolch: Schattenschritt, Giftklinge · Speer: Sturmstoß, Wurfspeer · Zweihänder: Erdbeben, Wirbelwind. Die zweite Fähigkeit gibt es ab Stufe 10 der Waffen-Fertigkeit.
+- Mensch: Zweiter Atem (heilt) · Elf: Mondschritt (weiter Sprung, kurz unsichtbar) · Zwerg: Steinhaut (weniger Schaden).
 
 ## Charakter-Editor (neu in 0.5)
 - Bei einem neuen Spiel (F9 zweimal) erscheint zuerst die „Wiedergeburt“: Name, Geschlecht, Rasse (Mensch, Elf, Zwerg), Frisur, Haarfarbe, Bart, Hautfarbe, Augenfarbe und Umhangfarbe.
