@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Data = preload("res://scripts/data.gd")
+const HeroLook = preload("res://scripts/hero_look.gd")
 
 const PATH := "user://spielstand.json"
 const VERSION := 2
@@ -43,7 +44,7 @@ static func collect(main) -> Dictionary:
 			"pos": _v2(pos), "level": p.level, "xp": p.xp, "max_hp": p.max_hp, "hp": maxf(p.hp, 1.0),
 			"max_st": p.max_st, "strength": p.strength, "vitality": p.vitality, "agility": p.agility,
 			"skills": p.skills, "deaths": p.deaths,
-			"name": p.display_name, "race": p.race, "base_hp": p.base_hp, "gold": p.gold,
+			"name": p.display_name, "race": p.race, "look": p.look, "base_hp": p.base_hp, "gold": p.gold,
 			"inventory": p.inventory, "equipment": p.equipment,
 		},
 		"village": main.village,
@@ -95,6 +96,7 @@ static func read(main, path: String = PATH) -> bool:
 	if not Data.RACES.has(p.race):
 		p.race = "mensch"
 	# Alte Spielstände (Version 1) kennen base_hp noch nicht: dann max_hp nehmen.
+	p.look = HeroLook.sanitize(pd.get("look"))
 	p.base_hp = float(pd.get("base_hp", pd.get("max_hp", p.base_hp)))
 	p.gold = int(pd.get("gold", 0))
 	if pd.has("inventory"):

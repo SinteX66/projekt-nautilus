@@ -2,6 +2,7 @@
 extends CharacterBody2D
 
 const Data = preload("res://scripts/data.gd")
+const HeroLook = preload("res://scripts/hero_look.gd")
 const RADIUS := 14.0
 const ATTACK_TIME := 0.34
 const DODGE_TIME := 0.32
@@ -21,6 +22,7 @@ var vitality: int = Data.PLAYER["vitality"]
 var agility: int = Data.PLAYER["agility"]
 var skills := {}
 var race := "mensch"
+var look := HeroLook.default_look()   # Geschlecht, Frisur, Farben
 var gold := 0
 var inventory := []          # Liste von Gegenständen: {"id", "rarity", "count"}
 var equipment := {"weapon": null, "head": null, "body": null, "trinket": null}
@@ -574,6 +576,14 @@ func apply_race(r: String) -> void:
 
 func sprite_name() -> String:
 	return Data.RACES[race]["sprite"]
+
+
+func look_key() -> String:
+	return HeroLook.key(race, look)
+
+
+func look_texture() -> Texture2D:
+	return HeroLook.texture(race, look)
 
 
 # ---------- Zeichnen (Platzhalter-Grafik) ----------

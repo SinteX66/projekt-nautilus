@@ -646,10 +646,10 @@ func _sync_bodies() -> void:
 			var g := glow_spr(s, look[0] + "_glow", 6.0)
 			bodies[id] = {"spr": s, "glow": g, "h": s.texture.get_height() * s.pixel_size if s.texture else 1.5, "last": n.position, "walk": 0.0}
 		var b: Dictionary = bodies[id]
-		if n == main.player and b.get("look", "") != n.sprite_name():
-			# Rasse gewechselt (Charaktererstellung): neues Bild
-			b["look"] = n.sprite_name()
-			(b["spr"] as Sprite3D).texture = tex(b["look"])
+		if n == main.player and b.get("look", "") != n.look_key():
+			# Aussehen gewechselt (Charakter-Editor): neues Bild zusammensetzen
+			b["look"] = n.look_key()
+			(b["spr"] as Sprite3D).texture = n.look_texture()
 		# Weit entfernte Figuren nicht zeichnen (spart Rechenzeit)
 		var far: bool = absf(n.position.x * S - cam_target.x) > 34.0 or absf(n.position.y * S - cam_target.z) > 26.0
 		var sp: Sprite3D = b["spr"]

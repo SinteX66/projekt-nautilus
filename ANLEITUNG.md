@@ -36,6 +36,12 @@
 
 Ein PlayStation-Controller geht auch: Kreuz = A, Kreis = B, Quadrat = X, Dreieck = Y.
 
+## Charakter-Editor (neu in 0.5)
+- Bei einem neuen Spiel (F9 zweimal) erscheint zuerst die „Wiedergeburt“: Name, Geschlecht, Rasse (Mensch, Elf, Zwerg), Frisur, Haarfarbe, Bart, Hautfarbe, Augenfarbe und Umhangfarbe.
+- W/S wählen, A/D ändern, oder mit der Maus auf eine Zeile klicken (linke Hälfte = zurück, rechte Hälfte = weiter). Auf den Namen klicken, um ihn einzutippen.
+- „Zufällig würfeln“ erstellt einen zufälligen Charakter.
+- Aussehen später ändern: Esc → „Aussehen ändern“. Die Rasse bleibt dabei fest, weil sie die Startwerte bestimmt.
+
 ## Beute und Inventar (neu in 0.5)
 - Besiegte Monster lassen Gold, Material, Heiltränke und manchmal Ausrüstung fallen. Läufst du darüber, hebst du es automatisch auf.
 - Seltenheit an der Farbe: weiß Gewöhnlich, grün Ungewöhnlich, blau Selten, lila Episch, orange Legendär, rot Mythisch. Je seltener, desto stärker.

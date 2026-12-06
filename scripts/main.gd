@@ -15,6 +15,8 @@ const Settings = preload("res://scripts/settings.gd")
 const Menu = preload("res://scripts/menu.gd")
 const Loot = preload("res://scripts/loot.gd")
 const Inventory = preload("res://scripts/inventory.gd")
+const Creation = preload("res://scripts/creation.gd")
+const HeroLook = preload("res://scripts/hero_look.gd")
 
 var world
 var player
@@ -47,6 +49,7 @@ var new_game_t := 0.0
 var use_save := true
 var view3d
 var inv
+var creation
 var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 
 
@@ -102,6 +105,9 @@ func _ready() -> void:
 	inv = Inventory.new()
 	inv.main = self
 	layer.add_child(inv)
+	creation = Creation.new()
+	creation.main = self
+	layer.add_child(creation)
 	Settings.apply(self)
 	if loaded:
 		_clear_enemies_near(player.position, 500.0)
@@ -109,6 +115,8 @@ func _ready() -> void:
 		log_msg("Willkommen zurück, Wanderer. Spielstand geladen (Stufe %d)." % player.level, Color(1, 0.9, 0.7))
 		log_msg("Das Spiel speichert alle 30 Sekunden und beim Schließen. F9 zweimal = neues Spiel.", Color(0.75, 0.75, 0.75))
 	else:
+		if use_save:
+			creation.open_editor(false)
 		log_msg("Du erwachst in einer fremden Welt. Das Dorf Morgenrot gibt dir Schutz.", Color(1, 0.9, 0.7))
 		log_msg("Im Osten wimmelt es von Monstern. Je weiter du gehst, desto gefährlicher.", Color(0.9, 0.85, 0.75))
 		log_msg("Berühre Wegsteine, um sie zu aktivieren. M öffnet die Karte.", Color(0.6, 0.8, 1.0))
@@ -631,6 +639,24 @@ func _run_autotest() -> void:
 	_check(inv.sel < inv.NSLOT, "Links vom Raster geht es zur Ausrüstung")
 	inv.close_inv()
 	_check(not get_tree().paused, "Inventar schließt")
+	print("=== Charakter-Editor ===")
+	creation.open_editor(false)
+	_check(get_tree().paused and creation.open, "Charakter-Editor öffnet und pausiert")
+	creation.change(1, 1)
+	creation.change(2, 1)
+	creation.change(3, 1)
+	creation.change(5, 1)
+	_check(creation.race == "elf" and creation.look["gender"] == "w", "Rasse und Geschlecht wählbar")
+	var agi0: int = player.agility
+	creation.change(10, 1)
+	_check(not creation.open and not get_tree().paused, "Editor schließt mit Start")
+	_check(player.race == "elf" and player.agility == agi0 + 4, "Elfen-Startpaket wird angewendet")
+	var ltex: Texture2D = player.look_texture()
+	_check(ltex != null and ltex.get_width() == 104 and ltex.get_height() == 36, "Heldenbild wird aus Bausteinen gebaut")
+	for rc in Data.RACE_ORDER:
+		for gd in ["m", "w"]:
+			var lk := HeroLook.random_look(gd)
+			_check(HeroLook.texture(rc, lk) != null, "Bild für %s/%s" % [rc, gd])
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
 	player.position = Vector2(1250, world.road_y(1250))
 	bot_phase = "fight"
@@ -881,4 +907,27 @@ func _run_shots() -> void:
 	get_tree().paused = true
 	await get_tree().create_timer(0.5, true).timeout
 	await _shot("15_status_neu")
+	hud.status_open = false
+	get_tree().paused = false
+	creation.open_editor(false)
+	creation.sel = 3
+	await get_tree().create_timer(0.6, true).timeout
+	await _shot("16_editor_mensch")
+	creation.race = "elf"
+	creation.look = {"gender": "w", "hair": 2, "hair_color": 4, "beard": 0, "skin": 0, "eyes": 1, "cape": 1}
+	creation.name_edit.text = "Lirael"
+	await get_tree().create_timer(0.6, true).timeout
+	await _shot("17_editor_elfe")
+	creation.race = "zwerg"
+	creation.look = {"gender": "m", "hair": 1, "hair_color": 3, "beard": 4, "skin": 2, "eyes": 2, "cape": 2}
+	creation.name_edit.text = "Durgan"
+	await get_tree().create_timer(0.6, true).timeout
+	await _shot("18_editor_zwerg")
+	creation.race = "elf"
+	creation.look = {"gender": "w", "hair": 3, "hair_color": 8, "beard": 0, "skin": 3, "eyes": 5, "cape": 5}
+	creation.finish()
+	hud.help_open = false
+	player.position = world.camp_pos + Vector2(60, 60)
+	await get_tree().create_timer(1.0).timeout
+	await _shot("19_held_im_dorf")
 	get_tree().quit()
