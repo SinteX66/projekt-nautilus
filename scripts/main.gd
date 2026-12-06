@@ -647,11 +647,13 @@ func _run_autotest() -> void:
 	creation.change(3, 1)
 	creation.change(5, 1)
 	_check(creation.race == "elf" and creation.look["gender"] == "w", "Rasse und Geschlecht wählbar")
+	_check(creation.look["beard"] == 0, "Weiblich: kein Bart wählbar")
 	var agi0: int = player.agility
 	creation.change(10, 1)
 	_check(not creation.open and not get_tree().paused, "Editor schließt mit Start")
 	_check(player.race == "elf" and player.agility == agi0 + 4, "Elfen-Startpaket wird angewendet")
 	var ltex: Texture2D = player.look_texture()
+	_check(not HeroLook.build_image("mensch", HeroLook.default_look()).is_invisible(), "Bausteine werden geladen (auch ohne Import)")
 	_check(ltex != null and ltex.get_width() == 104 and ltex.get_height() == 36, "Heldenbild wird aus Bausteinen gebaut")
 	for rc in Data.RACE_ORDER:
 		for gd in ["m", "w"]:

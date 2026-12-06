@@ -54,6 +54,8 @@ static func sanitize(l) -> Dictionary:
 		"skin": SKIN.size(), "eyes": EYE_COLORS.size(), "cape": CAPE_COLORS.size()}
 	for k in limits:
 		d[k] = clampi(int(l.get(k, d[k])), 0, int(limits[k]) - 1)
+	if d["gender"] == "w":
+		d["beard"] = 0
 	return d
 
 
@@ -67,7 +69,14 @@ static func _img(n: String) -> Image:
 		var im: Image = null
 		if ResourceLoader.exists(path):
 			var tx: Texture2D = load(path)
-			im = tx.get_image()
+			if tx != null:
+				im = tx.get_image()
+		if im == null:
+			# Noch nicht von Godot importiert (neue Datei): PNG direkt von der Festplatte lesen
+			var abs_path := ProjectSettings.globalize_path(path)
+			if FileAccess.file_exists(abs_path):
+				im = Image.load_from_file(abs_path)
+		if im != null:
 			if im.is_compressed():
 				im.decompress()
 			im.convert(Image.FORMAT_RGBA8)
@@ -103,7 +112,7 @@ static func build_image(race: String, l: Dictionary) -> Image:
 	_layer(base, "cape_%s_%s" % [race, g], CAPE_COLORS[l["cape"]][1], 0)
 	_layer(base, "skin_%s_%s" % [race, g], skin, 0)
 	_layer(base, "outfit_%s_%s" % [race, g], null, 0)
-	var beard: String = BEARDS[l["beard"]]
+	var beard: String = BEARDS[l["beard"]] if g == "m" else ""
 	if beard != "":
 		_layer(base, "beard_" + beard, hc, dy)
 	var hair: String = HAIR[l["hair"]]
@@ -137,5 +146,10 @@ static func texture(race: String, l: Dictionary) -> Texture2D:
 	if not _cache.has(k):
 		if _cache.size() > 40:
 			_cache.clear()
-		_cache[k] = ImageTexture.create_from_image(build_image(race, l))
+		var im := build_image(race, l)
+		if im.is_invisible():
+			# Bausteine fehlen: lieber das alte Heldenbild zeigen als gar nichts
+			_cache[k] = load("res://assets/hero.png")
+		else:
+			_cache[k] = ImageTexture.create_from_image(im)
 	return _cache[k]

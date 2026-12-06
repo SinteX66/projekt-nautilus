@@ -99,6 +99,8 @@ func change(row: int, dir: int) -> void:
 		1:
 			var was_default: bool = name_edit.text in NAMES[race][look["gender"]]
 			look["gender"] = "w" if look["gender"] == "m" else "m"
+			if look["gender"] == "w":
+				look["beard"] = 0   # Bart nur bei Männern
 			if was_default:
 				name_edit.text = _random_name()
 		2:
@@ -113,7 +115,8 @@ func change(row: int, dir: int) -> void:
 		4:
 			look["hair_color"] = _cycle(HeroLook.HAIR_COLORS.size(), look["hair_color"], dir)
 		5:
-			look["beard"] = _cycle(HeroLook.BEARDS.size(), look["beard"], dir)
+			if look["gender"] == "m":
+				look["beard"] = _cycle(HeroLook.BEARDS.size(), look["beard"], dir)
 		6:
 			look["skin"] = _cycle(HeroLook.SKIN.size(), look["skin"], dir)
 		7:
@@ -140,6 +143,8 @@ func value(row: int) -> String:
 		4:
 			return HeroLook.HAIR_COLORS[look["hair_color"]][0]
 		5:
+			if look["gender"] == "w":
+				return "—"
 			return HeroLook.BEARD_NAMES[HeroLook.BEARDS[look["beard"]]]
 		6:
 			return HeroLook.SKIN[look["skin"]][0]
@@ -290,7 +295,7 @@ func _draw() -> void:
 			var label := "Zufällig würfeln" if i == 9 else ("ABENTEUER BEGINNEN" if not edit_mode else "FERTIG")
 			_t(Vector2(rr.position.x, rr.position.y + 25), label, 17 if i == 10 else 15, GOLD if i == 10 else TXT, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x)
 		else:
-			var locked := i == 2 and edit_mode
+			var locked: bool = (i == 2 and edit_mode) or (i == 5 and look["gender"] == "w")
 			_t(Vector2(rr.position.x + 14, rr.position.y + 22), ROW_NAMES[i], 15, TXT if not locked else DIM)
 			var val := value(i)
 			var vt := ("◀   %s   ▶" % val) if (active and not locked) else val
