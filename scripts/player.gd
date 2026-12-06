@@ -7,17 +7,17 @@ const ATTACK_TIME := 0.34
 const DODGE_TIME := 0.32
 
 var main
-var display_name := "Wanderer"
+var display_name: String = Data.PLAYER["name"]
 var facing := Vector2.RIGHT
 var level := 1
 var xp := 0.0
-var max_hp := 120.0
-var hp := 120.0
-var max_st := 100.0
-var st := 100.0
-var strength := 6
-var vitality := 6
-var agility := 5
+var max_hp: float = Data.PLAYER["hp"]
+var hp: float = max_hp
+var max_st: float = Data.PLAYER["stamina"]
+var st: float = max_st
+var strength: int = Data.PLAYER["strength"]
+var vitality: int = Data.PLAYER["vitality"]
+var agility: int = Data.PLAYER["agility"]
 var skills := {}
 
 var atk_t := -1.0

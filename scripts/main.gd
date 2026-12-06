@@ -11,6 +11,8 @@ const FloatText = preload("res://scripts/float_text.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Save = preload("res://scripts/save.gd")
 const View3D = preload("res://scripts/view3d.gd")
+const Settings = preload("res://scripts/settings.gd")
+const Menu = preload("res://scripts/menu.gd")
 
 var world
 var player
@@ -48,6 +50,7 @@ var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 func _ready() -> void:
 	randomize()
 	Data.setup_input()
+	Settings.load_file()
 	autotest = "--autotest" in OS.get_cmdline_user_args()
 	world = World.new()
 	add_child(world)
@@ -64,9 +67,8 @@ func _ready() -> void:
 	player.main = self
 	player.position = world.camp_pos + Vector2(60, 40)
 	entities.add_child(player)
-	_add_npc("holzfaeller", "Arn", world.storage_pos + Vector2(40, 60))
-	_add_npc("sammlerin", "Mira", world.storage_pos + Vector2(-40, 60))
-	_add_npc("jaeger", "Brandt", Vector2(900, 1600))
+	for v in Data.VILLAGERS:
+		_add_npc(v[0], v[1], v[2])
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -91,6 +93,10 @@ func _ready() -> void:
 	if loaded:
 		view3d.time_of_day = Save.last_time_of_day
 	set_hd(true)
+	var menu := Menu.new()
+	menu.main = self
+	layer.add_child(menu)
+	Settings.apply(self)
 	if loaded:
 		_clear_enemies_near(player.position, 500.0)
 		hud.help_open = false
@@ -174,6 +180,7 @@ func on_enemy_killed(e, killer) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_rebuild_grid()
 	time_alive += delta
 	playtime += delta
 	saved_flash = maxf(0.0, saved_flash - delta)
@@ -382,10 +389,59 @@ func release_all_tokens(t) -> void:
 	tokens[id] = 0
 
 
+# ---------- Raster für schnelle Nachbarsuche ----------
+# Die Welt wird in Felder von 256 Pixeln geteilt. Wer „Wer ist in meiner Nähe?“
+# fragt, schaut nur in die Felder ringsum statt alle Wesen durchzugehen.
+const CELL := 256.0
+var grid_enemies := {}
+var grid_targets := {}
+
+
+func _cell(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / CELL), floori(p.y / CELL))
+
+
+func _rebuild_grid() -> void:
+	grid_enemies.clear()
+	grid_targets.clear()
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var c := _cell(e.position)
+		if not grid_enemies.has(c):
+			grid_enemies[c] = []
+		grid_enemies[c].append(e)
+	for t in get_tree().get_nodes_in_group("targets"):
+		var c := _cell(t.position)
+		if not grid_targets.has(c):
+			grid_targets[c] = []
+		grid_targets[c].append(t)
+
+
+func _near(grid: Dictionary, pos: Vector2, r: float) -> Array:
+	var out := []
+	var a := _cell(pos - Vector2(r, r))
+	var b := _cell(pos + Vector2(r, r))
+	for cx in range(a.x, b.x + 1):
+		for cy in range(a.y, b.y + 1):
+			var c := Vector2i(cx, cy)
+			if grid.has(c):
+				for n in grid[c]:
+					if is_instance_valid(n):
+						out.append(n)
+	return out
+
+
+func enemies_near(pos: Vector2, r: float) -> Array:
+	return _near(grid_enemies, pos, r)
+
+
+func targets_near(pos: Vector2, r: float) -> Array:
+	return _near(grid_targets, pos, r)
+
+
 func nearest_enemy(pos: Vector2, r: float):
 	var best = null
 	var bd := r
-	for e in get_tree().get_nodes_in_group("enemies"):
+	for e in enemies_near(pos, r):
 		if e.hp <= 0.0:
 			continue
 		var dd := pos.distance_to(e.position)
@@ -420,6 +476,8 @@ func float_text(pos: Vector2, text: String, col: Color = Color.WHITE, size: int 
 
 
 func damage_text(pos: Vector2, amount: float, crit: bool, on_friend: bool) -> void:
+	if not Settings.values["numbers"]:
+		return
 	var col := Color(1, 0.35, 0.3) if on_friend else (Color(1, 0.85, 0.3) if crit else Color(1, 1, 1))
 	float_text(pos + Vector2(randf_range(-10, 10), -10), ("%d!" if crit else "%d") % maxf(1, round(amount)), col, 18 if crit else 14)
 
@@ -531,6 +589,47 @@ func _run_autotest() -> void:
 	_check(player.level == lv and player.skills["schwert"]["lvl"] == sw and village["holz"] == holz, "Stufe, Fertigkeit und Dorf korrekt geladen")
 	_check(world.waystone_by_id("horst").active, "Aktivierte Wegsteine werden geladen")
 	Save.delete(tp)
+	print("=== Menü und Einstellungen ===")
+	var menu = get_tree().get_first_node_in_group("pause_menu")
+	_check(menu != null, "Pausenmenü vorhanden")
+	menu.open_menu()
+	_check(get_tree().paused, "Menü pausiert das Spiel")
+	menu.page = "settings"
+	for q in [0, 1, 2]:
+		Settings.values["quality"] = q
+		Settings.apply(self)
+	menu._change(7, 1)
+	_check(Settings.day_length() == Data.DAY_LENGTHS[2], "Tageslänge lässt sich ändern")
+	menu._change(7, -1)
+	menu.close_menu()
+	_check(not get_tree().paused, "Menü schließen setzt das Spiel fort")
+	print("=== Leistungstest: 200 zusätzliche Dorfbewohner ===")
+	var extra := []
+	for i in 200:
+		var npc := NPC.new()
+		var role: String = ["holzfaeller", "sammlerin", "jaeger"][i % 3]
+		# ein Drittel im Dorf, der Rest überall in der Welt verteilt
+		var spot: Vector2 = world.camp_pos + Vector2(randf_range(-350, 350), randf_range(-350, 350))
+		if i % 3 != 0:
+			spot = world.random_point(1 + i % 4)
+		npc.setup(self, role, "Test%d" % i, spot)
+		entities.add_child(npc)
+		extra.append(npc)
+	for i in 30:
+		await get_tree().physics_frame
+	# Echte Rechenzeit pro Bild messen (der Test läuft so schnell wie möglich)
+	var t0 := Time.get_ticks_usec()
+	for i in 240:
+		await get_tree().physics_frame
+	var per_frame: float = float(Time.get_ticks_usec() - t0) / 240.0 / 1000000.0
+	var phys := per_frame
+	var proc := 0.0
+	print("  Rechenzeit pro Bild: %.2f ms (Ziel unter 16 ms für 60 Bilder pro Sekunde)" % [per_frame * 1000.0])
+	_check(phys + proc < 0.016, "Leistung mit 200 zusätzlichen NPCs reicht für 60 Bilder pro Sekunde")
+	for n in extra:
+		n.remove_from_group("npcs")
+		n.queue_free()
+	await get_tree().physics_frame
 	print("=== Ergebnis ===")
 	print("Spielerstufe: ", player.level, "  Tode: ", player.deaths, "  Kills gesamt: ", kills)
 	for id in Data.SKILL_ORDER:
@@ -645,4 +744,14 @@ func _run_shots() -> void:
 	hud._open_map()
 	await get_tree().create_timer(0.5, true).timeout
 	await _shot("10_karte")
+	hud._close_map()
+	var m = get_tree().get_first_node_in_group("pause_menu")
+	m.open_menu()
+	m.page = "settings"
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("11_einstellungen")
+	m.close_menu()
+	hud.help_open = true
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("12_steuerung")
 	get_tree().quit()

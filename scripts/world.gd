@@ -89,11 +89,12 @@ func build() -> void:
 	fire.position = camp_pos
 	add_child(fire)
 	# Wegsteine (Dorf ist von Anfang an aktiv)
-	_add_waystone("dorf", "Wegstein Morgenrot", camp_pos + Vector2(170, -110), true)
-	_add_waystone("waldrand", "Wegstein Waldrand", Vector2(1800, road_y(1800) - 85), false)
-	_add_waystone("dunkelwald", "Wegstein Dunkelwald", Vector2(3100, road_y(3100) + 85), false)
-	_add_waystone("ruinen", "Wegstein Ruinentor", Vector2(4100, road_y(4100) - 85), false)
-	_add_waystone("horst", "Wegstein Aschenpass", Vector2(5300, road_y(5300) + 85), false)
+	for w in Data.WAYSTONES:
+		var wx: float = w[2]
+		var wy: float = road_y(wx) + float(w[3])
+		if w[0] == "dorf":
+			wy = camp_pos.y + float(w[3])
+		_add_waystone(w[0], w[1], Vector2(wx, wy), w[4])
 	# Bäume für den Holzfäller (nah am Dorf)
 	for i in 9:
 		var p := Vector2(rng.randf_range(760, 960), rng.randf_range(1150, 2050))

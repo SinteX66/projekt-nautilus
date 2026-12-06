@@ -159,7 +159,7 @@ func _physics_process(delta: float) -> void:
 func _scan() -> void:
 	var best = null
 	var bd: float = d["aggro"]
-	for t in get_tree().get_nodes_in_group("targets"):
+	for t in main.targets_near(position, bd):
 		if t.is_dead():
 			continue
 		var dist := position.distance_to(t.position)

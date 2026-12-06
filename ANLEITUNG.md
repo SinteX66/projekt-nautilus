@@ -1,4 +1,4 @@
-# Projekt Nautilus – Prototyp 0.3 (HD-2D) · So startest du ihn
+# Projekt Nautilus – Prototyp 0.4 · So startest du ihn
 
 ## 1. Godot herunterladen (einmalig, kostenlos)
 1. Öffne https://godotengine.org/download
@@ -17,21 +17,28 @@
 - Beenden: Fenster schließen oder **F8**.
 
 ## Steuerung
-| Taste | Aktion |
-|---|---|
-| W A S D / Pfeiltasten | Bewegen |
-| Linke Maustaste / J | Angreifen |
-| Rechte Maustaste / K (halten) | Blocken |
-| Leertaste / Umschalt | Ausweichrolle |
-| Tab / C | Status-Fenster (pausiert das Spiel) |
-| H | Perfekt-Block-Hinweis an/aus |
-| F1 | Steuerung anzeigen |
-| M | Weltkarte |
-| E (am Wegstein) | Reisen |
-| F9 (zweimal) | Neues Spiel (löscht den Spielstand) |
-| F3 | Ansicht wechseln: HD-2D / alte Draufsicht |
+| Aktion | Tastatur / Maus | Controller (Xbox) |
+|---|---|---|
+| Bewegen | W A S D / Pfeiltasten | Linker Stick / Steuerkreuz |
+| Angreifen | Linke Maustaste / J | X / RT |
+| Blocken (halten) | Rechte Maustaste / K | RB / LT |
+| Ausweichrolle | Leertaste / Umschalt | A / B |
+| Wegstein: Reisen | E | Y |
+| Weltkarte | M | Ansicht-Taste (Back) |
+| Status-Fenster | Tab / C | LB |
+| Menü und Einstellungen | Esc | Start |
+| Steuerung anzeigen | F1 | über das Menü |
+| Block-Hinweis an/aus | H | über das Menü |
+| Ansicht HD-2D / Draufsicht | F3 | über das Menü |
+| Neues Spiel | F9 zweimal | über das Menü |
 
-Ein Xbox-Controller geht auch (A ausweichen, X angreifen, RB blocken, Linker Stick bewegen).
+Ein PlayStation-Controller geht auch: Kreuz = A, Kreis = B, Quadrat = X, Dreieck = Y.
+
+## Menü und Einstellungen (neu in 0.4)
+**Esc** (Controller: **Start**) öffnet das Pausenmenü: Weiterspielen, Einstellungen, Steuerung, Speichern, Neues Spiel, Beenden.
+In den Einstellungen kannst du ändern: Grafikqualität (Niedrig/Mittel/Hoch), Tiefenunschärfe, Kamerawackeln, Vollbild,
+Lautstärke, Perfekt-Block-Hinweis, Schadenszahlen, Länge eines Tages (8/16/32 Minuten) und die Ansicht.
+Läuft das Spiel ruckelig, stell die Grafikqualität auf **Mittel** oder **Niedrig**. Die Einstellungen werden gespeichert.
 
 ## Kampf in 30 Sekunden
 - **Gelbe Fläche** unter einem Monster = Angriff kommt, **blockbar**.

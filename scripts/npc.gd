@@ -4,8 +4,7 @@
 extends CharacterBody2D
 
 const RADIUS := 12.0
-const ROLE_NAMES := {"holzfaeller": "Holzfäller", "sammlerin": "Sammlerin", "jaeger": "Jäger"}
-const PROF_NAMES := {"holzfaeller": "Holzfällen", "sammlerin": "Sammeln", "jaeger": "Jagd"}
+const Data = preload("res://scripts/data.gd")
 
 var main
 var role := ""
@@ -35,6 +34,7 @@ var face := Vector2.RIGHT
 var last_flee_log := -99.0
 var kills := 0
 var flash := 0.0
+var lod_t := 0.0  # Sammelt Zeit, wenn der Bewohner weit weg ist (vereinfachte Simulation)
 
 
 func setup(m, r: String, n: String, pos: Vector2) -> void:
@@ -42,9 +42,9 @@ func setup(m, r: String, n: String, pos: Vector2) -> void:
 	role = r
 	npc_name = n
 	position = pos
+	max_hp = Data.ROLES[role]["hp"]
+	hp = max_hp
 	if role == "jaeger":
-		max_hp = 110.0
-		hp = max_hp
 		patrol = [Vector2(960, 1300), Vector2(1180, 1600), Vector2(960, 1950), Vector2(820, 1600)]
 		state = "patrol"
 
@@ -61,6 +61,12 @@ func _ready() -> void:
 	add_child(cs)
 
 
+func role_name() -> String:
+	return Data.ROLES[role]["name"]
+
+func prof_name() -> String:
+	return Data.ROLES[role]["prof"]
+
 func is_dead() -> bool:
 	return downed
 
@@ -71,7 +77,7 @@ func work_speed() -> float:
 	return 1.0 + (prof_lvl - 1) * 0.12
 
 func move_speed() -> float:
-	return (112.0 if role == "jaeger" else 85.0) + level * 2.0
+	return float(Data.ROLES[role]["speed"]) + level * 2.0
 
 func _go(s: String) -> void:
 	state = s
@@ -79,6 +85,15 @@ func _go(s: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Weit vom Helden entfernt: nur 4-mal pro Sekunde rechnen, ohne Kollisionen.
+	# So können später Hunderte Bewohner in der Welt leben.
+	var far: bool = position.distance_squared_to(main.player.position) > 1400.0 * 1400.0
+	if far:
+		lod_t += delta
+		if lod_t < 0.25:
+			return
+		delta = lod_t
+		lod_t = 0.0
 	flash = maxf(0.0, flash - delta)
 	if downed:
 		downed_t -= delta
@@ -92,10 +107,14 @@ func _physics_process(delta: float) -> void:
 	if v.length() > 1.0:
 		face = v.normalized()
 	velocity = v
-	move_and_slide()
+	if far:
+		position += v * delta
+	else:
+		move_and_slide()
 	if state != "fight" and state != "flee":
 		hp = minf(max_hp, hp + max_hp * 0.015 * delta)
-	queue_redraw()
+	if not far and main.hd == false:
+		queue_redraw()
 
 
 func _move_to(p: Vector2, mult: float = 1.0) -> Vector2:
@@ -148,7 +167,7 @@ func _worker(delta: float) -> Vector2:
 			if state_t >= 3.2 / work_speed():
 				carrying = 1 + int(prof_lvl / 3)
 				goal = main.world.storage_pos + Vector2(randf_range(-30, 30), 40)
-				action = "bringt %s ins Lager" % ("Holz" if role == "holzfaeller" else "Beeren")
+				action = "bringt %s ins Lager" % Data.ROLES[role]["goods"]
 				_go("to_store")
 		"to_store":
 			if _arrived(goal) or state_t > 25.0:
@@ -158,7 +177,7 @@ func _worker(delta: float) -> Vector2:
 		"store":
 			action = "lagert ein"
 			if state_t >= 0.8:
-				var res := "holz" if role == "holzfaeller" else "nahrung"
+				var res: String = Data.ROLES[role]["resource"]
 				main.village[res] += carrying
 				main.float_text(position + Vector2(0, -30), "+%d %s" % [carrying, "Holz" if res == "holz" else "Nahrung"], Color(0.8, 0.95, 0.6), 12)
 				carrying = 0
@@ -271,10 +290,10 @@ func gain_xp(a: float) -> void:
 	while xp >= need:
 		xp -= need
 		level += 1
-		max_hp += 14.0 if role == "jaeger" else 8.0
+		max_hp += float(Data.ROLES[role]["hp_per_level"])
 		hp = max_hp
 		need = 40.0 * pow(level, 1.5)
-		main.log_msg("%s (%s) erreicht Stufe %d." % [npc_name, ROLE_NAMES[role], level], Color(0.7, 0.9, 1.0))
+		main.log_msg("%s (%s) erreicht Stufe %d." % [npc_name, role_name(), level], Color(0.7, 0.9, 1.0))
 		main.float_text(position + Vector2(0, -40), "Stufe %d!" % level, Color(0.7, 0.9, 1.0), 13)
 
 
@@ -284,7 +303,7 @@ func _gain_prof(a: float) -> void:
 	if prof_xp >= need:
 		prof_xp -= need
 		prof_lvl += 1
-		main.log_msg("%s: %s steigt auf %d." % [npc_name, PROF_NAMES[role], prof_lvl], Color(0.7, 0.9, 1.0))
+		main.log_msg("%s: %s steigt auf %d." % [npc_name, prof_name(), prof_lvl], Color(0.7, 0.9, 1.0))
 
 
 # ---------- Zeichnen ----------
@@ -319,7 +338,7 @@ func _draw() -> void:
 		var cc := Color(0.55, 0.38, 0.2) if role == "holzfaeller" else Color(0.75, 0.15, 0.25)
 		draw_rect(Rect2(-8, -RADIUS - 8, 16, 6), cc)
 	var f := ThemeDB.fallback_font
-	var title := "%s · %s · Lv %d" % [npc_name, ROLE_NAMES[role], level]
+	var title := "%s · %s · Lv %d" % [npc_name, role_name(), level]
 	draw_string_outline(f, Vector2(-120, -RADIUS - 14), title, HORIZONTAL_ALIGNMENT_CENTER, 240, 10, 3, Color(0, 0, 0, 0.7))
 	draw_string(f, Vector2(-120, -RADIUS - 14), title, HORIZONTAL_ALIGNMENT_CENTER, 240, 10, Color(0.8, 0.9, 1.0))
 	draw_string_outline(f, Vector2(-120, RADIUS + 16), action, HORIZONTAL_ALIGNMENT_CENTER, 240, 9, 3, Color(0, 0, 0, 0.6))

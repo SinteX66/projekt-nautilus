@@ -6,25 +6,10 @@
 extends Node3D
 
 const Data = preload("res://scripts/data.gd")
+const Settings = preload("res://scripts/settings.gd")
 const S := 1.0 / 32.0
 const PX := 1.0 / 18.0
-const DAY_LENGTH := 960.0  # Sekunden für einen ganzen Tag (16 Minuten)
 
-# Welche Pixel-Figur gehört zu wem: [Bild, Anzahl Bilder, Größe]
-const LOOKS := {
-	"player": ["hero", 4, 1.0],
-	"wolf": ["wolf", 2, 1.0],
-	"schattenwolf": ["wolf_dark", 2, 1.05],
-	"goblin": ["goblin", 2, 1.0],
-	"goblin_bogen": ["goblin_archer", 2, 1.0],
-	"ork": ["orc", 2, 0.85],
-	"skelett": ["skeleton", 2, 1.0],
-	"wyvern": ["wyvern", 1, 1.0],
-	"drache": ["dragon", 1, 1.0],
-	"holzfaeller": ["woodcutter", 2, 1.0],
-	"sammlerin": ["gatherer", 2, 1.0],
-	"jaeger": ["hunter", 2, 1.0],
-}
 
 var main
 var cam: Camera3D
@@ -42,6 +27,7 @@ var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D 
 var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
 var tex_cache := {}
+var deco_sprites := []      # Gras und Kleinkram (bei niedriger Qualität aus)
 var tall := []              # Bäume und Säulen, die durchsichtig werden, wenn sie den Helden verdecken
 var time_of_day := 0.3      # 0 = Mitternacht, 0.25 = Morgen, 0.5 = Mittag, 0.75 = Abend
 var t := 0.0
@@ -362,12 +348,13 @@ func _props() -> void:
 			continue
 		if kind == "grass" and z <= 2:
 			var g := spr("grass%d" % rng.randi_range(0, 3), to3(p), 1, 1.0, false)
+			deco_sprites.append(g)
 			if z == 2:
 				g.modulate = Color(0.6, 0.75, 0.65)
 		elif kind == "bone":
-			spr("bones", to3(p), 1, 1.0, false)
+			deco_sprites.append(spr("bones", to3(p), 1, 1.0, false))
 		elif kind == "grass" and z == 3 and rng.randf() < 0.3:
-			spr("rock", to3(p), 1, 0.8, false)
+			deco_sprites.append(spr("rock", to3(p), 1, 0.8, false))
 	# Dichter Wald am Kartenrand
 	var x := 0.0
 	while x <= Data.MAP_W:
@@ -572,7 +559,7 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	if not get_tree().paused:
-		time_of_day = fmod(time_of_day + delta / DAY_LENGTH, 1.0)
+		time_of_day = fmod(time_of_day + delta / Settings.day_length(), 1.0)
 	if fire_light:
 		fire_light.light_energy = 2.6 + sin(t * 13.0) * 0.35 + sin(t * 7.3) * 0.25
 	var gm: ShaderMaterial = get_meta("ground_mat")
@@ -615,15 +602,31 @@ func _fade_occluders() -> void:
 
 
 func add_shake(a: float) -> void:
-	shake = minf(1.0, shake + a)
+	if Settings.values["shake"]:
+		shake = minf(1.0, shake + a)
+
+
+# Grafikqualität: 0 = niedrig (schnell), 1 = mittel, 2 = hoch (alle Effekte)
+func apply_quality(q: int, dof: bool) -> void:
+	sun.shadow_enabled = q >= 1
+	sun.directional_shadow_max_distance = 55.0 if q >= 2 else 35.0
+	fire_light.shadow_enabled = q >= 2
+	env.ssao_enabled = q >= 2
+	env.volumetric_fog_enabled = q >= 2
+	env.glow_enabled = q >= 1
+	attrs.dof_blur_far_enabled = dof and q >= 1
+	attrs.dof_blur_near_enabled = dof and q >= 1
+	get_viewport().scaling_3d_scale = 1.0 if q >= 1 else 0.75
+	for s in deco_sprites:
+		s.visible = q >= 1
 
 
 func _look_of(n) -> Array:
 	if n == main.player:
-		return LOOKS["player"]
+		return Data.PLAYER["sprite"]
 	if n.is_in_group("npcs"):
-		return LOOKS.get(n.role, LOOKS["holzfaeller"])
-	return LOOKS.get(n.type_id, LOOKS["goblin"])
+		return Data.ROLES[n.role]["sprite"]
+	return Data.ENEMIES[n.type_id].get("sprite", ["goblin", 2, 1.0])
 
 
 func _sync_bodies() -> void:
@@ -640,6 +643,14 @@ func _sync_bodies() -> void:
 			var g := glow_spr(s, look[0] + "_glow", 6.0)
 			bodies[id] = {"spr": s, "glow": g, "h": s.texture.get_height() * s.pixel_size if s.texture else 1.5, "last": n.position, "walk": 0.0}
 		var b: Dictionary = bodies[id]
+		# Weit entfernte Figuren nicht zeichnen (spart Rechenzeit)
+		var far: bool = absf(n.position.x * S - cam_target.x) > 34.0 or absf(n.position.y * S - cam_target.z) > 26.0
+		var sp: Sprite3D = b["spr"]
+		if far:
+			sp.visible = false
+			b["last"] = n.position
+			continue
+		sp.visible = true
 		_update_body(n, b)
 	for id in bodies.keys():
 		if not seen.has(id):

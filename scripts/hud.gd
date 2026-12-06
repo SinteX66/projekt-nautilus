@@ -2,6 +2,7 @@
 extends Control
 
 const Data = preload("res://scripts/data.gd")
+const Settings = preload("res://scripts/settings.gd")
 const GOLD := Color(0.82, 0.7, 0.45)
 const BG := Color(0.05, 0.055, 0.08, 0.88)
 const TXT := Color(0.93, 0.91, 0.86)
@@ -63,18 +64,20 @@ func _unhandled_input(ev: InputEvent) -> void:
 		main.request_new_game()
 		get_viewport().set_input_as_handled()
 		return
-	if ev.is_action_pressed("status") or (status_open and ev is InputEventKey and ev.pressed and ev.physical_keycode == KEY_ESCAPE):
+	if ev.is_action_pressed("status") or (status_open and ev.is_action_pressed("cancel")):
 		status_open = not status_open
 		help_open = false
 		help_auto = 0.0
 		get_tree().paused = status_open
 		get_viewport().set_input_as_handled()
-	elif ev.is_action_pressed("help"):
+	elif ev.is_action_pressed("help") or (help_open and ev.is_action_pressed("cancel")):
 		help_open = not help_open
 		help_auto = 0.0
 		get_viewport().set_input_as_handled()
 	elif ev.is_action_pressed("toggle_hint"):
 		main.hint_enabled = not main.hint_enabled
+		Settings.values["hint"] = main.hint_enabled
+		Settings.save_file()
 		main.log_msg("Perfekt-Block-Hinweis: %s" % ("an" if main.hint_enabled else "aus"), DIM)
 		get_viewport().set_input_as_handled()
 
@@ -129,9 +132,13 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 			elif main.hint_enabled and not e.unblockable and e.attack_kind != "shot" and remaining <= 0.6:
 				var in_window: bool = remaining <= p.perfect_window()
 				_lbl(Vector2(top.x, y - 2), "BLOCK!" if in_window else "!", 18, Color(1, 0.85, 0.3) if in_window else Color.WHITE)
+	var shown := 0
 	for n in get_tree().get_nodes_in_group("npcs"):
-		if not n.visible or n.downed or n.position.distance_to(p.position) > 1100.0:
+		if shown >= 12:
+			break
+		if not n.visible or n.downed or n.position.distance_to(p.position) > 700.0:
 			continue
+		shown += 1
 		var top: Vector2 = v.to_screen(n.position, v.head_height(n) + 0.15)
 		if not _on_screen(top, vs):
 			continue
@@ -140,7 +147,7 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 			draw_rect(Rect2(top.x - 18, y - 5, 36, 4), Color(0, 0, 0, 0.7))
 			draw_rect(Rect2(top.x - 18, y - 5, 36 * n.hp / n.max_hp, 4), Color(0.3, 0.8, 0.35))
 			y -= 9.0
-		_lbl(Vector2(top.x, y), "%s · %s · Lv %d" % [n.npc_name, n.ROLE_NAMES[n.role], n.level], 11, Color(0.8, 0.9, 1.0))
+		_lbl(Vector2(top.x, y), "%s · %s · Lv %d" % [n.npc_name, n.role_name(), n.level], 11, Color(0.8, 0.9, 1.0))
 		var foot: Vector2 = v.to_screen(n.position, 0.0)
 		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
 		if n.carrying > 0:
@@ -197,7 +204,7 @@ func _try_travel(w) -> void:
 
 func _map_input(ev: InputEvent) -> void:
 	var targets := _travel_targets()
-	if ev.is_action_pressed("map") or ev.is_action_pressed("status") or (ev is InputEventKey and ev.pressed and ev.physical_keycode == KEY_ESCAPE):
+	if ev.is_action_pressed("map") or ev.is_action_pressed("status") or ev.is_action_pressed("cancel"):
 		_close_map()
 	elif ev.is_action_pressed("ui_up_alt") and targets.size() > 0:
 		map_sel = (map_sel - 1 + targets.size()) % targets.size()
@@ -360,7 +367,7 @@ func _draw() -> void:
 	_draw_player_panel(p)
 	_draw_village(vs)
 	_draw_log(vs)
-	_to(Vector2(vs.x - 620, vs.y - 14), "M: Karte   ·   Tab: Status   ·   F1: Steuerung   ·   H: Block-Hinweis %s" % ("an" if main.hint_enabled else "aus"), 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 605)
+	_to(Vector2(vs.x - 620, vs.y - 14), "Esc: Menü   ·   M: Karte   ·   Tab: Status   ·   F1: Steuerung", 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 605)
 	if main.saved_flash > 0.0:
 		_to(Vector2(vs.x - 220, vs.y - 34), "Gespeichert", 13, Color(GOLD, clamp(main.saved_flash, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 205)
 	var ws = main.near_waystone()
@@ -415,19 +422,22 @@ func _draw_player_panel(p) -> void:
 
 
 func _draw_village(vs: Vector2) -> void:
-	var npcs = get_tree().get_nodes_in_group("npcs")
-	var h := 48.0 + npcs.size() * 18.0
+	var all_npcs = get_tree().get_nodes_in_group("npcs")
+	var npcs = all_npcs.slice(0, 6)
+	var h := 48.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
 	var r := Rect2(vs.x - 374, 14, 360, h)
 	_panel(r)
 	_t(r.position + Vector2(14, 24), "Dorf Morgenrot", 15, GOLD)
 	_t(r.position + Vector2(14, 24), "Holz %d   ·   Nahrung %d" % [main.village["holz"], main.village["nahrung"]], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, 332)
 	var y := r.position.y + 46.0
 	for n in npcs:
-		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.ROLE_NAMES[n.role], n.level, n.PROF_NAMES[n.role], n.prof_lvl]
+		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.role_name(), n.level, n.prof_name(), n.prof_lvl]
 		_t(Vector2(r.position.x + 14, y), s, 12, TXT)
 		var act: String = ("verletzt (%d s)" % ceil(n.downed_t)) if n.downed else n.action
 		_t(Vector2(r.position.x + 14, y), act, 11, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 332)
 		y += 18.0
+	if all_npcs.size() > npcs.size():
+		_t(Vector2(r.position.x + 14, y - 4), "… und %d weitere" % (all_npcs.size() - npcs.size()), 11, DIM)
 
 
 func _draw_log(vs: Vector2) -> void:
@@ -445,38 +455,47 @@ func _draw_log(vs: Vector2) -> void:
 
 
 func _draw_help(vs: Vector2) -> void:
-	var r := Rect2(vs.x / 2 - 300, vs.y / 2 - 245, 600, 490)
+	var r := Rect2(vs.x / 2 - 360, vs.y / 2 - 240, 720, 480)
 	_panel(r)
 	_t(r.position + Vector2(0, 36), "S T E U E R U N G", 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	_line(r.position.y + 50, r.position.x + 40, r.end.x - 40)
+	var x0 := r.position.x + 40.0
+	var x1 := r.position.x + 300.0
+	var x2 := r.position.x + 520.0
+	var y := r.position.y + 76.0
+	_t(Vector2(x0, y), "AKTION", 12, DIM)
+	_t(Vector2(x1, y), "TASTATUR / MAUS", 12, DIM)
+	_t(Vector2(x2, y), "CONTROLLER", 12, DIM)
+	y += 24.0
 	var rows := [
-		["W A S D / Pfeiltasten", "Bewegen"],
-		["Linke Maustaste / J", "Angreifen"],
-		["Rechte Maustaste / K (halten)", "Blocken"],
-		["Leertaste / Umschalt", "Ausweichrolle"],
-		["Tab / C", "Status-Fenster (pausiert)"],
-		["H", "Perfekt-Block-Hinweis an/aus"],
-		["M", "Weltkarte"],
-		["E (am Wegstein)", "Reisen"],
-		["F9 (2×)", "Neues Spiel (löscht Spielstand)"],
-		["F3", "Ansicht: HD-2D / alte Draufsicht"],
-		["F1", "Diese Hilfe ein/aus"],
+		["Bewegen", "W A S D / Pfeiltasten", "Linker Stick / Steuerkreuz"],
+		["Angreifen", "Linke Maustaste / J", "X / RT"],
+		["Blocken (halten)", "Rechte Maustaste / K", "RB / LT"],
+		["Ausweichrolle", "Leertaste / Umschalt", "A / B"],
+		["Wegstein: Reisen", "E", "Y"],
+		["Weltkarte", "M", "Ansicht-Taste (Back)"],
+		["Status-Fenster", "Tab / C", "LB"],
+		["Menü und Einstellungen", "Esc", "Start"],
+		["Steuerung (diese Hilfe)", "F1", "über das Menü"],
+		["Block-Hinweis an/aus", "H", "über das Menü"],
+		["Ansicht HD-2D / Draufsicht", "F3", "über das Menü"],
+		["Neues Spiel", "F9 zweimal", "über das Menü"],
 	]
-	var y := r.position.y + 80.0
 	for row in rows:
-		_t(Vector2(r.position.x + 50, y), row[0], 14, GOLD)
-		_t(Vector2(r.position.x + 310, y), row[1], 14, TXT)
-		y += 24.0
+		_t(Vector2(x0, y), row[0], 14, TXT)
+		_t(Vector2(x1, y), row[1], 14, GOLD)
+		_t(Vector2(x2, y), row[2], 14, GOLD)
+		y += 23.0
 	_line(y - 8, r.position.x + 40, r.end.x - 40)
 	var tips := [
 		"Gelbe Fläche = blockbar.  Rote Fläche = NICHT blockbar → ausweichen!",
-		"Schließt sich der Ring um dich und wird golden: jetzt Block drücken = Perfekt-Block.",
+		"Schließt sich der Ring um dich und wird golden: jetzt blocken = Perfekt-Block.",
 		"Perfekt-Block lässt das Monster taumeln, dein nächster Schlag trifft doppelt.",
 		"Je weiter nach Osten, desto tödlicher. Ganz im Osten wartet ein Drache.",
 	]
 	y += 14.0
 	for tip in tips:
-		_t(Vector2(r.position.x + 40, y), tip, 13, DIM)
+		_t(Vector2(x0, y), tip, 13, DIM)
 		y += 20.0
 
 
