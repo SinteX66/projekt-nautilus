@@ -1,0 +1,565 @@
+# Bildschirm-Anzeige: Lebensleiste, Meldungen, Dorf, Zonen-Banner, Hilfe und das Status-Fenster.
+extends Control
+
+const Data = preload("res://scripts/data.gd")
+const GOLD := Color(0.82, 0.7, 0.45)
+const BG := Color(0.05, 0.055, 0.08, 0.88)
+const TXT := Color(0.93, 0.91, 0.86)
+const DIM := Color(0.62, 0.6, 0.56)
+
+var main
+var font: Font
+var zone_t := 0.0
+var zone_title := ""
+var zone_sub := ""
+var notice_t := 0.0
+var notice_title := ""
+var notice_sub := ""
+var status_open := false
+var help_open := true
+var help_auto := 16.0
+var map_open := false
+var map_sel := 0
+var map_msg := ""
+var map_msg_t := 0.0
+
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(delta: float) -> void:
+	zone_t = maxf(0.0, zone_t - delta)
+	notice_t = maxf(0.0, notice_t - delta)
+	map_msg_t = maxf(0.0, map_msg_t - delta)
+	if help_auto > 0.0 and not status_open:
+		help_auto -= delta
+		if help_auto <= 0.0:
+			help_open = false
+	queue_redraw()
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if map_open:
+		_map_input(ev)
+		get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("map") and not status_open:
+		_open_map()
+		get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("interact") and not status_open and main.near_waystone() != null:
+		_open_map()
+		get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("toggle_view"):
+		main.set_hd(not main.hd)
+		main.log_msg("Ansicht: %s" % ("HD-2D" if main.hd else "alte Draufsicht"), DIM)
+		get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("new_game"):
+		main.request_new_game()
+		get_viewport().set_input_as_handled()
+		return
+	if ev.is_action_pressed("status") or (status_open and ev is InputEventKey and ev.pressed and ev.physical_keycode == KEY_ESCAPE):
+		status_open = not status_open
+		help_open = false
+		help_auto = 0.0
+		get_tree().paused = status_open
+		get_viewport().set_input_as_handled()
+	elif ev.is_action_pressed("help"):
+		help_open = not help_open
+		help_auto = 0.0
+		get_viewport().set_input_as_handled()
+	elif ev.is_action_pressed("toggle_hint"):
+		main.hint_enabled = not main.hint_enabled
+		main.log_msg("Perfekt-Block-Hinweis: %s" % ("an" if main.hint_enabled else "aus"), DIM)
+		get_viewport().set_input_as_handled()
+
+
+# ---------- Namen, Lebensbalken und Zahlen über den Köpfen (HD-2D) ----------
+func _lbl(pos: Vector2, s: String, sz: int, col: Color) -> void:
+	draw_string_outline(font, pos + Vector2(-150, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 300, sz, 4, Color(0, 0, 0, col.a * 0.8))
+	draw_string(font, pos + Vector2(-150, 0), s, HORIZONTAL_ALIGNMENT_CENTER, 300, sz, col)
+
+
+func _on_screen(sp: Vector2, vs: Vector2) -> bool:
+	return sp.x > -100 and sp.y > -60 and sp.x < vs.x + 100 and sp.y < vs.y + 60
+
+
+func _draw_world_labels(vs: Vector2, p) -> void:
+	var v = main.view3d
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.position.distance_to(p.position) > 1100.0:
+			continue
+		var top: Vector2 = v.to_screen(e.position, v.head_height(e) + 0.15)
+		if not _on_screen(top, vs):
+			continue
+		var diff: int = e.level - p.level
+		var nc := Color(1, 0.95, 0.6)
+		if diff <= -5:
+			nc = Color(0.6, 0.6, 0.6)
+		elif diff <= -2:
+			nc = Color(0.5, 0.9, 0.4)
+		elif diff >= 5:
+			nc = Color(1, 0.3, 0.25)
+		elif diff >= 3:
+			nc = Color(1, 0.6, 0.25)
+		var lvl_txt := ("Lv ??" if diff >= 10 else "Lv %d" % e.level)
+		var y := top.y
+		if e.hp < e.max_hp or e.legendary:
+			var w := 120.0 if e.legendary else 46.0
+			draw_rect(Rect2(top.x - w / 2, y - 6, w, 5), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(top.x - w / 2, y - 6, w * maxf(0.0, e.hp / e.max_hp), 5), Color(0.8, 0.15, 0.12))
+			y -= 10.0
+		_lbl(Vector2(top.x, y), "%s  %s" % [e.display_name, lvl_txt], 15 if e.legendary else 11, nc)
+		y -= 16.0
+		if e.legendary:
+			_lbl(Vector2(top.x, y), "★ LEGENDÄR ★", 11, Color(1, 0.75, 0.3))
+			y -= 14.0
+		if e.state == e.S.STUNNED:
+			_lbl(Vector2(top.x, y), "betäubt", 11, Color(0.7, 0.8, 1.0))
+			y -= 14.0
+		if e.state == e.S.WINDUP and e.target == p:
+			var remaining: float = e.cur_windup - e.state_t
+			if e.unblockable and remaining < 0.6:
+				_lbl(Vector2(top.x, y - 2), "AUSWEICHEN!", 16, Color(1, 0.3, 0.25))
+			elif main.hint_enabled and not e.unblockable and e.attack_kind != "shot" and remaining <= 0.6:
+				var in_window: bool = remaining <= p.perfect_window()
+				_lbl(Vector2(top.x, y - 2), "BLOCK!" if in_window else "!", 18, Color(1, 0.85, 0.3) if in_window else Color.WHITE)
+	for n in get_tree().get_nodes_in_group("npcs"):
+		if not n.visible or n.downed or n.position.distance_to(p.position) > 1100.0:
+			continue
+		var top: Vector2 = v.to_screen(n.position, v.head_height(n) + 0.15)
+		if not _on_screen(top, vs):
+			continue
+		var y := top.y
+		if n.hp < n.max_hp:
+			draw_rect(Rect2(top.x - 18, y - 5, 36, 4), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(top.x - 18, y - 5, 36 * n.hp / n.max_hp, 4), Color(0.3, 0.8, 0.35))
+			y -= 9.0
+		_lbl(Vector2(top.x, y), "%s · %s · Lv %d" % [n.npc_name, n.ROLE_NAMES[n.role], n.level], 11, Color(0.8, 0.9, 1.0))
+		var foot: Vector2 = v.to_screen(n.position, 0.0)
+		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
+		if n.carrying > 0:
+			_lbl(Vector2(top.x, y - 14), "Holz" if n.role == "holzfaeller" else "Beeren", 10, Color(0.95, 0.8, 0.5))
+	if p.stagger_t > 0.0:
+		var pt: Vector2 = v.to_screen(p.position, v.head_height(p) + 0.2)
+		_lbl(pt, "benommen", 12, Color(1, 1, 0.6))
+	# Schwebende Zahlen und Meldungen
+	for ft in main.effects.get_children():
+		if not ("text" in ft):
+			continue
+		var age: float = ft.max_life - ft.life
+		var base := Vector2(ft.position.x, ft.position.y + age * 32.0)
+		var sp: Vector2 = v.to_screen(base, 1.8)
+		if not _on_screen(sp, vs):
+			continue
+		var a: float = clampf(ft.life / ft.max_life * 1.6, 0.0, 1.0)
+		_lbl(sp + Vector2(0, -age * 46.0), ft.text, int(ft.size * 1.15), Color(ft.color, a))
+
+
+# ---------- Weltkarte ----------
+func _open_map() -> void:
+	map_open = true
+	help_open = false
+	help_auto = 0.0
+	map_sel = 0
+	get_tree().paused = true
+
+
+func _close_map() -> void:
+	map_open = false
+	get_tree().paused = false
+
+
+# Wegsteine, zu denen man reisen kann (alle aktiven außer dem, an dem man steht)
+func _travel_targets() -> Array:
+	var here = main.near_waystone()
+	var out := []
+	for w in main.world.waystones:
+		if w.active and w != here:
+			out.append(w)
+	return out
+
+
+func _try_travel(w) -> void:
+	var why: String = main.travel_block_reason()
+	if why != "":
+		map_msg = why
+		map_msg_t = 2.5
+		return
+	_close_map()
+	main.travel_to(w.id)
+
+
+func _map_input(ev: InputEvent) -> void:
+	var targets := _travel_targets()
+	if ev.is_action_pressed("map") or ev.is_action_pressed("status") or (ev is InputEventKey and ev.pressed and ev.physical_keycode == KEY_ESCAPE):
+		_close_map()
+	elif ev.is_action_pressed("ui_up_alt") and targets.size() > 0:
+		map_sel = (map_sel - 1 + targets.size()) % targets.size()
+	elif ev.is_action_pressed("ui_down_alt") and targets.size() > 0:
+		map_sel = (map_sel + 1) % targets.size()
+	elif ev.is_action_pressed("confirm") and targets.size() > 0:
+		_try_travel(targets[clampi(map_sel, 0, targets.size() - 1)])
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		var mr := _map_rect(get_viewport_rect().size)
+		for i in targets.size():
+			if _map_pos(mr, targets[i].position).distance_to(ev.position) < 18.0:
+				map_sel = i
+				_try_travel(targets[i])
+				return
+
+
+func _map_rect(vs: Vector2) -> Rect2:
+	var w := minf(vs.x - 120.0, (vs.y - 190.0) * 2.0)
+	return Rect2(vs.x / 2 - w / 2, 92, w, w / 2.0)
+
+
+func _map_pos(mr: Rect2, world_pos: Vector2) -> Vector2:
+	return mr.position + Vector2(world_pos.x / Data.MAP_W * mr.size.x, world_pos.y / Data.MAP_H * mr.size.y)
+
+
+func _draw_map(vs: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.6))
+	var mr := _map_rect(vs)
+	_panel(mr.grow(30).grow_side(SIDE_TOP, 34).grow_side(SIDE_BOTTOM, 58))
+	_t(Vector2(0, mr.position.y - 28), "W E L T K A R T E", 22, GOLD, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	# Zonen
+	for z in Data.ZONES.size():
+		var zd: Dictionary = Data.ZONES[z]
+		var a := _map_pos(mr, Vector2(zd["x0"], 0))
+		var b := _map_pos(mr, Vector2(zd["x1"], Data.MAP_H))
+		draw_rect(Rect2(a, b - a), Color(zd["color"]).lightened(0.12))
+		if z > 0:
+			draw_line(Vector2(a.x, mr.position.y), Vector2(a.x, mr.end.y), Color(0, 0, 0, 0.35), 2)
+		_to(Vector2(a.x, mr.position.y + 24), zd["name"], 14, TXT, HORIZONTAL_ALIGNMENT_CENTER, b.x - a.x)
+		_to(Vector2(a.x, mr.position.y + 42), zd["sub"], 11, Color(TXT, 0.75), HORIZONTAL_ALIGNMENT_CENTER, b.x - a.x)
+	# Weg
+	var pts := PackedVector2Array()
+	var x := 0.0
+	while x <= Data.MAP_W:
+		pts.append(_map_pos(mr, Vector2(x, main.world.road_y(x))))
+		x += 80.0
+	draw_polyline(pts, Color(0.55, 0.47, 0.34), 4.0)
+	# Dorf, Drache
+	var vp := _map_pos(mr, main.world.camp_pos)
+	draw_circle(vp, 10, Color(0.85, 0.55, 0.25))
+	draw_circle(vp, 4, Color(1, 0.9, 0.5))
+	var dp := _map_pos(mr, main.world.dragon_pos)
+	draw_circle(dp, 16, Color(0.6, 0.1, 0.05, 0.6))
+	draw_arc(dp, 16, 0, TAU, 24, Color(1, 0.4, 0.2), 2)
+	_to(dp + Vector2(-80, 32), "Vharzul (Lv 25)", 12, Color(1, 0.55, 0.4), HORIZONTAL_ALIGNMENT_CENTER, 160)
+	# Wegsteine
+	var targets := _travel_targets()
+	var here = main.near_waystone()
+	for w in main.world.waystones:
+		var wp := _map_pos(mr, w.position)
+		if w.active:
+			var sel: bool = targets.size() > 0 and targets[clampi(map_sel, 0, targets.size() - 1)] == w
+			if sel:
+				draw_arc(wp, 15 + 2 * sin(Time.get_ticks_msec() * 0.008), 0, TAU, 24, Color(1, 0.85, 0.4), 3)
+			draw_circle(wp, 8, Color(0.4, 0.7, 1.0))
+			draw_arc(wp, 8, 0, TAU, 16, Color(0.9, 0.95, 1.0), 1.5)
+			_to(wp + Vector2(-80, 26), w.stone_name.replace("Wegstein ", ""), 12, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 160)
+		else:
+			draw_circle(wp, 6, Color(0.35, 0.35, 0.38))
+			_to(wp + Vector2(-80, 24), "?", 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, 160)
+	# Held (Pfeil in Blickrichtung)
+	var p = main.player
+	var pp := _map_pos(mr, p.position)
+	var f: Vector2 = p.facing
+	var tri := PackedVector2Array([pp + f * 11, pp + f.rotated(2.5) * 8, pp + f.rotated(-2.5) * 8])
+	draw_circle(pp, 12 + 3 * sin(Time.get_ticks_msec() * 0.006), Color(1, 1, 1, 0.15))
+	draw_colored_polygon(tri, Color(1, 0.95, 0.8))
+	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0.1, 0.1, 0.1), 1.5)
+	# Untere Zeile: Reise-Infos
+	var y := mr.end.y + 28.0
+	var line := ""
+	var col := DIM
+	if here == null:
+		line = "Du bist nicht an einem Wegstein. Reisen geht nur von einem aktiven Wegstein aus."
+	elif targets.is_empty():
+		line = "Noch keine weiteren Wegsteine aktiviert. Berühre Wegsteine in der Welt, um sie zu verbinden."
+	else:
+		var tsel = targets[clampi(map_sel, 0, targets.size() - 1)]
+		line = "Reisen nach:  %s     ·     W/S wählen, E/Enter reisen, oder Stein anklicken" % tsel.stone_name.replace("Wegstein ", "")
+		col = TXT
+		var why: String = main.travel_block_reason()
+		if why != "":
+			line = why
+			col = Color(1, 0.6, 0.45)
+	if map_msg_t > 0.0:
+		line = map_msg
+		col = Color(1, 0.6, 0.45)
+	_t(Vector2(0, y), line, 14, col, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	_t(Vector2(0, y + 22), "Aktive Wegsteine: %d / %d     ·     M / Esc  –  schließen" % [main.active_waystones().size(), main.world.waystones.size()], 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+
+
+func show_zone(title: String, sub: String) -> void:
+	zone_title = title
+	zone_sub = sub
+	zone_t = 3.5
+
+
+func show_notice(title: String, sub: String) -> void:
+	notice_title = title
+	notice_sub = sub
+	notice_t = 3.5
+
+
+# ---------- Zeichen-Helfer ----------
+func _t(pos: Vector2, s: String, sz: int = 14, col: Color = TXT, align: int = HORIZONTAL_ALIGNMENT_LEFT, w: float = -1.0) -> void:
+	draw_string(font, pos, s, align, w, sz, col)
+
+
+func _to(pos: Vector2, s: String, sz: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_LEFT, w: float = -1.0) -> void:
+	draw_string_outline(font, pos, s, align, w, sz, 4, Color(0, 0, 0, col.a * 0.8))
+	draw_string(font, pos, s, align, w, sz, col)
+
+
+func _panel(r: Rect2) -> void:
+	draw_rect(r, BG)
+	draw_rect(r, GOLD, false, 1.5)
+	draw_rect(r.grow(-4), Color(GOLD, 0.3), false, 1.0)
+
+
+func _bar(r: Rect2, frac: float, col: Color, label: String = "") -> void:
+	draw_rect(r, Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clamp(frac, 0.0, 1.0), r.size.y)), col)
+	draw_rect(r, Color(GOLD, 0.45), false, 1.0)
+	if label != "":
+		_t(r.position + Vector2(0, r.size.y - 3), label, int(r.size.y) - 3, TXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+
+func _line(y: float, x0: float, x1: float) -> void:
+	draw_line(Vector2(x0, y), Vector2(x1, y), Color(GOLD, 0.5), 1.0)
+
+
+# ---------- Zeichnen ----------
+func _draw() -> void:
+	if main == null or main.player == null:
+		return
+	var vs := get_viewport_rect().size
+	var p = main.player
+	if main.hd and main.view3d != null:
+		_draw_world_labels(vs, p)
+	# Rote Ränder bei wenig Leben
+	if p.hp < p.max_hp * 0.3 and not p.downed:
+		var a := 0.25 + 0.15 * sin(Time.get_ticks_msec() * 0.008)
+		for i in 6:
+			var w := 40.0 - i * 6.0
+			var c := Color(0.6, 0, 0, a * 0.25)
+			draw_rect(Rect2(0, 0, vs.x, w), c)
+			draw_rect(Rect2(0, vs.y - w, vs.x, w), c)
+			draw_rect(Rect2(0, 0, w, vs.y), c)
+			draw_rect(Rect2(vs.x - w, 0, w, vs.y), c)
+	_draw_player_panel(p)
+	_draw_village(vs)
+	_draw_log(vs)
+	_to(Vector2(vs.x - 620, vs.y - 14), "M: Karte   ·   Tab: Status   ·   F1: Steuerung   ·   H: Block-Hinweis %s" % ("an" if main.hint_enabled else "aus"), 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 605)
+	if main.saved_flash > 0.0:
+		_to(Vector2(vs.x - 220, vs.y - 34), "Gespeichert", 13, Color(GOLD, clamp(main.saved_flash, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 205)
+	var ws = main.near_waystone()
+	if ws != null and not map_open and not status_open and not p.downed:
+		_to(Vector2(0, vs.y - 150), "E  –  %s: Reisen / Karte" % ws.stone_name, 16, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	if zone_t > 0.0:
+		var a: float = clamp(zone_t, 0.0, 1.0)
+		_to(Vector2(0, 110), "—  %s  —" % zone_title.to_upper(), 30, Color(GOLD, a), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		_to(Vector2(0, 136), zone_sub, 15, Color(TXT, a), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	if notice_t > 0.0:
+		var a2: float = clamp(notice_t, 0.0, 1.0)
+		_to(Vector2(0, vs.y * 0.3), notice_title, 34, Color(1, 0.85, 0.45, a2), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		_to(Vector2(0, vs.y * 0.3 + 28), notice_sub, 15, Color(TXT, a2), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	if p.downed:
+		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.6))
+		_to(Vector2(0, vs.y * 0.45), "R E T T U N G", 34, GOLD, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		_to(Vector2(0, vs.y * 0.45 + 30), "Fremde Hände tragen dich zurück ins Dorf …", 16, TXT, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	if help_open:
+		_draw_help(vs)
+	if map_open:
+		_draw_map(vs)
+	if status_open:
+		_draw_status(vs, p)
+
+
+func _draw_player_panel(p) -> void:
+	_panel(Rect2(14, 14, 340, 132))
+	_t(Vector2(28, 40), p.display_name, 17, TXT)
+	_t(Vector2(28, 40), "Stufe %d" % p.level, 15, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 312)
+	_bar(Rect2(28, 50, 312, 16), p.hp / p.max_hp, Color(0.6, 0.13, 0.12), "LP  %d / %d" % [ceil(p.hp), p.max_hp])
+	_bar(Rect2(28, 71, 312, 13), p.st / p.max_st, Color(0.62, 0.56, 0.22), "Ausdauer")
+	_bar(Rect2(28, 89, 312, 6), p.xp / p.xp_needed(), Color(0.5, 0.4, 0.78))
+	var fx := []
+	if p.riposte_t > 0.0:
+		fx.append(["Konter bereit!", Color(1, 0.85, 0.4)])
+	if p.exhausted_t > 0.0:
+		fx.append(["Erschöpft %d s" % ceil(p.exhausted_t), Color(1, 0.55, 0.45)])
+	if main.adapt_unblock > 0.01:
+		fx.append(["Monster: mehr Wuchtangriffe", Color(1, 0.45, 0.4)])
+	if main.adapt_feint > 0.01:
+		fx.append(["Monster: täuschen an", Color(1, 0.45, 0.4)])
+	if fx.is_empty():
+		fx.append(["EP %d / %d" % [p.xp, p.xp_needed()], DIM])
+	var x := 28.0
+	for e in fx:
+		_t(Vector2(x, 114), e[0], 12, e[1])
+		x += font.get_string_size(e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 16.0
+	var clock := ""
+	if main.view3d != null:
+		clock = "   ·   %s Uhr%s" % [main.view3d.clock_text(), "  (Nacht)" if main.view3d.is_night() else ""]
+	_t(Vector2(28, 134), main.zone_name() + clock, 12, DIM)
+
+
+func _draw_village(vs: Vector2) -> void:
+	var npcs = get_tree().get_nodes_in_group("npcs")
+	var h := 48.0 + npcs.size() * 18.0
+	var r := Rect2(vs.x - 374, 14, 360, h)
+	_panel(r)
+	_t(r.position + Vector2(14, 24), "Dorf Morgenrot", 15, GOLD)
+	_t(r.position + Vector2(14, 24), "Holz %d   ·   Nahrung %d" % [main.village["holz"], main.village["nahrung"]], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, 332)
+	var y := r.position.y + 46.0
+	for n in npcs:
+		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.ROLE_NAMES[n.role], n.level, n.PROF_NAMES[n.role], n.prof_lvl]
+		_t(Vector2(r.position.x + 14, y), s, 12, TXT)
+		var act: String = ("verletzt (%d s)" % ceil(n.downed_t)) if n.downed else n.action
+		_t(Vector2(r.position.x + 14, y), act, 11, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 332)
+		y += 18.0
+
+
+func _draw_log(vs: Vector2) -> void:
+	var msgs: Array = main.messages
+	var y := vs.y - 22.0
+	var n: int = mini(msgs.size(), 7)
+	for i in n:
+		var m = msgs[msgs.size() - 1 - i]
+		var age: float = main.time_alive - m[2]
+		var a: float = clamp(1.0 - (age - 9.0) / 4.0, 0.0, 1.0)
+		if a <= 0.0:
+			continue
+		_to(Vector2(18, y), m[0], 13, Color(m[1], a))
+		y -= 19.0
+
+
+func _draw_help(vs: Vector2) -> void:
+	var r := Rect2(vs.x / 2 - 300, vs.y / 2 - 245, 600, 490)
+	_panel(r)
+	_t(r.position + Vector2(0, 36), "S T E U E R U N G", 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_line(r.position.y + 50, r.position.x + 40, r.end.x - 40)
+	var rows := [
+		["W A S D / Pfeiltasten", "Bewegen"],
+		["Linke Maustaste / J", "Angreifen"],
+		["Rechte Maustaste / K (halten)", "Blocken"],
+		["Leertaste / Umschalt", "Ausweichrolle"],
+		["Tab / C", "Status-Fenster (pausiert)"],
+		["H", "Perfekt-Block-Hinweis an/aus"],
+		["M", "Weltkarte"],
+		["E (am Wegstein)", "Reisen"],
+		["F9 (2×)", "Neues Spiel (löscht Spielstand)"],
+		["F3", "Ansicht: HD-2D / alte Draufsicht"],
+		["F1", "Diese Hilfe ein/aus"],
+	]
+	var y := r.position.y + 80.0
+	for row in rows:
+		_t(Vector2(r.position.x + 50, y), row[0], 14, GOLD)
+		_t(Vector2(r.position.x + 310, y), row[1], 14, TXT)
+		y += 24.0
+	_line(y - 8, r.position.x + 40, r.end.x - 40)
+	var tips := [
+		"Gelbe Fläche = blockbar.  Rote Fläche = NICHT blockbar → ausweichen!",
+		"Schließt sich der Ring um dich und wird golden: jetzt Block drücken = Perfekt-Block.",
+		"Perfekt-Block lässt das Monster taumeln, dein nächster Schlag trifft doppelt.",
+		"Je weiter nach Osten, desto tödlicher. Ganz im Osten wartet ein Drache.",
+	]
+	y += 14.0
+	for tip in tips:
+		_t(Vector2(r.position.x + 40, y), tip, 13, DIM)
+		y += 20.0
+
+
+func _draw_status(vs: Vector2, p) -> void:
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.55))
+	var r := Rect2(vs.x / 2 - 430, vs.y / 2 - 300, 860, 600)
+	_panel(r)
+	var x0 := r.position.x
+	var y0 := r.position.y
+	_t(Vector2(x0, y0 + 38), "S T A T U S", 22, GOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_line(y0 + 54, x0 + 40, r.end.x - 40)
+	# Linke Spalte
+	var lx := x0 + 44.0
+	var y := y0 + 86.0
+	var info := [
+		["Name", p.display_name],
+		["Herkunft", "Wiedergeborener"],
+		["Rasse", "Mensch (Startpaket)"],
+		["Stufe", str(p.level)],
+		["Erfahrung", "%d / %d" % [p.xp, p.xp_needed()]],
+		["Lebenspunkte", "%d / %d" % [ceil(p.hp), p.max_hp]],
+		["Ausdauer", "%d / %d" % [p.st, p.max_st]],
+		["Spielzeit", "%d:%02d Std." % [floori(main.playtime / 3600.0), floori(main.playtime / 60.0) % 60]],
+		["Wegsteine", "%d / %d aktiv" % [main.active_waystones().size(), main.world.waystones.size()]],
+	]
+	for row in info:
+		_t(Vector2(lx, y), row[0], 14, DIM)
+		_t(Vector2(lx + 150, y), row[1], 14, TXT)
+		y += 22.0
+	y += 10.0
+	_t(Vector2(lx, y), "ATTRIBUTE", 13, GOLD)
+	_line(y + 6, lx, lx + 340)
+	y += 26.0
+	for row in [["Stärke", p.strength], ["Vitalität", p.vitality], ["Geschick", p.agility]]:
+		_t(Vector2(lx, y), row[0], 14, DIM)
+		_t(Vector2(lx + 150, y), str(row[1]), 14, TXT)
+		y += 22.0
+	y += 10.0
+	_t(Vector2(lx, y), "KAMPFWERTE", 13, GOLD)
+	_line(y + 6, lx, lx + 340)
+	y += 26.0
+	var cv := [
+		["Angriffskraft", "%d" % p.attack_power()],
+		["Kritische Treffer", "%d %%" % round(p.crit_chance() * 100.0)],
+		["Blockschutz", "%d %%" % round(p.block_reduction() * 100.0)],
+		["Schadensminderung", "%d %%" % round((1.0 - p.defense_mult()) * 100.0)],
+		["Perfekt-Fenster", "%.2f s" % p.perfect_window()],
+		["Ausweichen kostet", "%d Ausdauer" % p.dodge_cost()],
+	]
+	for row in cv:
+		_t(Vector2(lx, y), row[0], 14, DIM)
+		_t(Vector2(lx + 150, y), row[1], 14, TXT)
+		y += 22.0
+	# Rechte Spalte: Fertigkeiten
+	var rx := x0 + 450.0
+	y = y0 + 86.0
+	_t(Vector2(rx, y), "FERTIGKEITEN", 13, GOLD)
+	_t(Vector2(rx, y), "Grenze: Stufe × 5 = %d" % p.skill_cap(), 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 366)
+	_line(y + 6, rx, rx + 366)
+	y += 30.0
+	for id in Data.SKILL_ORDER:
+		var s: Dictionary = p.skills[id]
+		_t(Vector2(rx, y), Data.SKILLS[id]["name"], 15, TXT)
+		_t(Vector2(rx, y), "%d / %d" % [s["lvl"], p.skill_cap()], 15, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 366)
+		var frac: float = 1.0 if s["lvl"] >= p.skill_cap() else s["xp"] / p.skill_need(s["lvl"])
+		_bar(Rect2(rx, y + 6, 366, 5), frac, Color(0.7, 0.58, 0.32))
+		_t(Vector2(rx, y + 26), Data.SKILLS[id]["desc"], 11, DIM)
+		y += 46.0
+	y += 4.0
+	_t(Vector2(rx, y), "PASSIV", 13, GOLD)
+	_line(y + 6, rx, rx + 366)
+	y += 26.0
+	_t(Vector2(rx, y), "Rettung", 14, TXT)
+	_t(Vector2(rx, y), "bereit", 12, Color(0.6, 0.9, 0.6), HORIZONTAL_ALIGNMENT_RIGHT, 366)
+	_t(Vector2(rx, y + 18), "Bei Niederlage zurück ins Dorf · −25 % EP · 60 s erschöpft", 11, DIM)
+	y += 44.0
+	_t(Vector2(rx, y), "DIE WELT BEOBACHTET DICH", 13, GOLD)
+	_line(y + 6, rx, rx + 366)
+	y += 26.0
+	var st: Dictionary = main.style
+	var total: float = maxf(1.0, st["blocks"] + st["dodged"] + st["hits"])
+	_t(Vector2(rx, y), "Geblockt %d %%   ·   Ausgewichen %d %%   ·   Getroffen %d %%" % [
+		round(st["blocks"] / total * 100.0), round(st["dodged"] / total * 100.0), round(st["hits"] / total * 100.0)], 12, TXT)
+	_t(Vector2(rx, y + 18), main.adapt_text(), 11, DIM)
+	_line(r.end.y - 34, x0 + 40, r.end.x - 40)
+	_t(Vector2(x0, r.end.y - 14), "Tab / C / Esc  –  schließen", 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

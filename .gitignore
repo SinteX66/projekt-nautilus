@@ -1,0 +1,6 @@
+# Godot-Zwischendateien (werden beim Öffnen neu erzeugt)
+.godot/
+*.import
+*.tmp
+# Python
+__pycache__/

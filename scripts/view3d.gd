@@ -1,0 +1,862 @@
+# HD-2D-Darstellung: zeigt die (unveränderte) 2D-Spielwelt als 3D-Szene.
+# Boden mit Pixel-Texturen, Pixel-Figuren als Billboards, Licht, Schatten,
+# Nebel, Leuchten, Tiefenunschärfe und ein Tag-Nacht-Wechsel.
+# Die Spiellogik läuft weiter in 2D. Hier wird nur gezeichnet.
+# Umrechnung: 32 Pixel der 2D-Welt = 1 Meter in 3D.
+extends Node3D
+
+const Data = preload("res://scripts/data.gd")
+const S := 1.0 / 32.0
+const PX := 1.0 / 18.0
+const DAY_LENGTH := 960.0  # Sekunden für einen ganzen Tag (16 Minuten)
+
+# Welche Pixel-Figur gehört zu wem: [Bild, Anzahl Bilder, Größe]
+const LOOKS := {
+	"player": ["hero", 4, 1.0],
+	"wolf": ["wolf", 2, 1.0],
+	"schattenwolf": ["wolf_dark", 2, 1.05],
+	"goblin": ["goblin", 2, 1.0],
+	"goblin_bogen": ["goblin_archer", 2, 1.0],
+	"ork": ["orc", 2, 0.85],
+	"skelett": ["skeleton", 2, 1.0],
+	"wyvern": ["wyvern", 1, 1.0],
+	"drache": ["dragon", 1, 1.0],
+	"holzfaeller": ["woodcutter", 2, 1.0],
+	"sammlerin": ["gatherer", 2, 1.0],
+	"jaeger": ["hunter", 2, 1.0],
+}
+
+var main
+var cam: Camera3D
+var cam_target := Vector3.ZERO
+var attrs: CameraAttributesPractical
+var env: Environment
+var sky_mat: ProceduralSkyMaterial
+var sun: DirectionalLight3D
+var fx_mesh: ImmediateMesh
+var fx_inst: MeshInstance3D
+var fire_light: OmniLight3D
+var fireflies: CPUParticles3D
+var night_lights := []      # Fensterlichter, Laternen: an in der Nacht
+var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D or null, "h": Höhe}
+var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
+var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
+var tex_cache := {}
+var tall := []              # Bäume und Säulen, die durchsichtig werden, wenn sie den Helden verdecken
+var time_of_day := 0.3      # 0 = Mitternacht, 0.25 = Morgen, 0.5 = Mittag, 0.75 = Abend
+var t := 0.0
+var shake := 0.0
+
+
+static func to3(p: Vector2, h: float = 0.0) -> Vector3:
+	return Vector3(p.x * S, h, p.y * S)
+
+
+func tex(n: String) -> Texture2D:
+	if not tex_cache.has(n):
+		var path := "res://assets/%s.png" % n
+		tex_cache[n] = load(path) if ResourceLoader.exists(path) else null
+	return tex_cache[n]
+
+
+# ---------- Aufbau ----------
+func build(m) -> void:
+	main = m
+	_environment()
+	_ground()
+	_props()
+	_village()
+	_waystones()
+	_effects()
+	fx_mesh = ImmediateMesh.new()
+	fx_inst = MeshInstance3D.new()
+	fx_inst.mesh = fx_mesh
+	fx_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.vertex_color_use_as_albedo = true
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fm.no_depth_test = false
+	fm.render_priority = 1
+	fx_inst.material_override = fm
+	add_child(fx_inst)
+	cam = Camera3D.new()
+	cam.fov = 30.0
+	cam.near = 1.0
+	cam.far = 160.0
+	cam.attributes = attrs
+	add_child(cam)
+	cam.make_current()
+	cam_target = to3(main.player.position)
+	_place_camera(1.0)
+	apply_light()
+
+
+func _environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_mat = ProceduralSkyMaterial.new()
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 1.6
+	env.fog_enabled = true
+	env.fog_density = 0.003
+	env.fog_sky_affect = 0.5
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.01
+	env.volumetric_fog_length = 48.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.1
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 55.0
+	sun.light_volumetric_fog_energy = 1.4
+	add_child(sun)
+	attrs = CameraAttributesPractical.new()
+	attrs.dof_blur_far_enabled = true
+	attrs.dof_blur_far_distance = 34.0
+	attrs.dof_blur_far_transition = 14.0
+	attrs.dof_blur_near_enabled = true
+	attrs.dof_blur_near_distance = 21.0
+	attrs.dof_blur_near_transition = 6.0
+	attrs.dof_blur_amount = 0.12
+
+
+const GROUND_SHADER := """
+shader_type spatial;
+uniform sampler2D t_grass : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_dirt : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_cliff : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_wall : source_color, filter_nearest, repeat_enable;
+uniform vec2 camp;
+uniform vec2 dragon;
+uniform float time_s;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float road(float x) { return 1600.0 + sin(x / 520.0) * 140.0 + sin(x / 210.0) * 40.0; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 zone_col(int z, vec2 uv, vec2 px) {
+	vec3 g = texture(t_grass, uv).rgb;
+	if (z == 0) return g * vec3(1.05, 1.05, 0.9);
+	if (z == 1) return g * vec3(0.95, 1.0, 0.85);
+	if (z == 2) return g * vec3(0.36, 0.5, 0.44);
+	if (z == 3) {
+		vec3 w = texture(t_wall, uv).rgb * vec3(0.75, 0.74, 0.7);
+		float m = step(0.55, hash(floor(px / 96.0)));
+		return mix(g * vec3(0.55, 0.6, 0.45), w, m * 0.85);
+	}
+	return texture(t_cliff, uv).rgb * vec3(0.55, 0.42, 0.4);
+}
+int zone_of(float x) {
+	if (x < 1000.0) return 0;
+	if (x < 2400.0) return 1;
+	if (x < 3800.0) return 2;
+	if (x < 5200.0) return 3;
+	return 4;
+}
+void fragment() {
+	vec2 px = wp.xz * 32.0;
+	vec2 uv = wp.xz;
+	int z = zone_of(px.x);
+	vec3 c = zone_col(z, uv, px);
+	// weicher Übergang zur vorigen Zone
+	float edges[4] = float[](1000.0, 2400.0, 3800.0, 5200.0);
+	for (int i = 0; i < 4; i++) {
+		float d = px.x - edges[i];
+		if (d > -120.0 && d < 120.0) {
+			float k = clamp((d + 120.0) / 240.0 + (hash(floor(px / 16.0)) - 0.5) * 0.5, 0.0, 1.0);
+			c = mix(zone_col(i, uv, px), zone_col(i + 1, uv, px), k);
+		}
+	}
+	// Dorfwiese
+	float dv = length(px - camp);
+	if (dv < 380.0) { c = mix(c, texture(t_grass, uv).rgb * vec3(1.1, 1.08, 0.85), smoothstep(380.0, 300.0, dv)); }
+	// Weg
+	float dr = abs(px.y - road(px.x));
+	float wobble = (hash(floor(px / 16.0)) - 0.5) * 10.0;
+	if (dr + wobble < 32.0) {
+		vec3 dirt = texture(t_dirt, uv).rgb;
+		if (z >= 3) dirt *= vec3(0.75, 0.72, 0.7);
+		c = (dr + wobble < 24.0) ? dirt : mix(c, dirt * 0.8, 0.6);
+	}
+	// Drachenhorst-Arena
+	float dd = length(px - dragon);
+	if (dd < 430.0) {
+		c = texture(t_cliff, uv).rgb * vec3(0.32, 0.25, 0.24);
+		if (dd > 418.0) c = vec3(0.35, 0.14, 0.08);
+	}
+	// Glut im Drachenhorst
+	vec3 em = vec3(0.0);
+	if (z == 4) {
+		vec2 cell = floor(px / 48.0);
+		float h = hash(cell);
+		if (h > 0.965) {
+			float r = length(fract(px / 48.0) - 0.5);
+			float glow = smoothstep(0.22, 0.04, r) * (0.7 + 0.3 * sin(time_s * 2.0 + h * 40.0));
+			em = vec3(1.0, 0.32, 0.05) * glow * 1.4;
+			c = mix(c, vec3(0.6, 0.15, 0.03), glow);
+		}
+	}
+	// Kartenrand: dunkler Wald
+	if (px.x < 0.0 || px.y < 0.0 || px.x > 6400.0 || px.y > 3200.0) c = texture(t_grass, uv).rgb * vec3(0.3, 0.42, 0.35);
+	ALBEDO = c;
+	EMISSION = em;
+	ROUGHNESS = 0.95;
+}
+"""
+
+
+func _ground() -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	var w: float = Data.MAP_W * S
+	var h: float = Data.MAP_H * S
+	pm.size = Vector2(w + 80.0, h + 80.0)
+	mi.mesh = pm
+	mi.position = Vector3(w / 2.0, 0, h / 2.0)
+	var sh := Shader.new()
+	sh.code = GROUND_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("t_grass", tex("t_grass"))
+	mat.set_shader_parameter("t_dirt", tex("t_dirt"))
+	mat.set_shader_parameter("t_cliff", tex("t_cliff"))
+	mat.set_shader_parameter("t_wall", tex("t_wall"))
+	mat.set_shader_parameter("camp", main.world.camp_pos)
+	mat.set_shader_parameter("dragon", main.world.dragon_pos)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	set_meta("ground_mat", mat)
+
+
+# Pixel-Bild als stehende Figur (Billboard), unten auf dem Boden
+func spr(n: String, pos: Vector3, frames: int = 1, scale: float = 1.0, shadow: bool = true) -> Sprite3D:
+	var s := Sprite3D.new()
+	var tx := tex(n)
+	s.texture = tx
+	s.hframes = frames
+	s.pixel_size = PX * scale
+	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	s.shaded = true
+	s.double_sided = true
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if tx != null:
+		s.offset = Vector2(0, tx.get_height() / 2.0)
+	s.position = pos
+	add_child(s)
+	return s
+
+
+# Leuchtende Teile eines Bildes (Augen, Glut, Rune)
+func glow_spr(base: Sprite3D, n: String, energy: float = 6.0) -> Sprite3D:
+	var gt := tex(n)
+	if gt == null:
+		return null
+	var g := Sprite3D.new()
+	g.texture = gt
+	g.hframes = base.hframes
+	g.pixel_size = base.pixel_size
+	g.offset = base.offset
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = gt
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	m.billboard_keep_scale = true
+	m.emission_enabled = true
+	m.emission_texture = gt
+	m.emission = Color(1, 1, 1)
+	m.emission_energy_multiplier = energy
+	g.material_override = m
+	g.position = Vector3(0, 0, 0.02)
+	base.add_child(g)
+	return g
+
+
+func _tex_mat(n: String, tint: Color = Color.WHITE) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex(n)
+	m.albedo_color = tint
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.roughness = 0.95
+	return m
+
+
+func _box(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	add_child(mi)
+	return mi
+
+
+func _props() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var w = main.world
+	for o in w.obstacles:
+		var p: Vector2 = o[0]
+		var r: float = o[1]
+		var kind: String = o[2]
+		var pos := to3(p)
+		match kind:
+			"tree":
+				if rng.randf() < 0.6:
+					tall.append(spr("pine%d" % rng.randi_range(0, 2), pos, 1, clampf(r / 22.0, 0.8, 1.1)))
+				else:
+					tall.append(spr("oak%d" % rng.randi_range(0, 1), pos, 1, clampf(r / 24.0, 0.75, 1.0)))
+			"darktree":
+				var s := spr("pine%d" % rng.randi_range(0, 2), pos, 1, clampf(r / 22.0, 0.8, 1.1))
+				s.modulate = Color(0.42, 0.55, 0.5)
+				tall.append(s)
+			"deadtree":
+				tall.append(spr("deadtree", pos, 1, clampf(r / 20.0, 0.8, 1.1)))
+			"pillar":
+				tall.append(spr("pillar", pos, 1, r / 14.0))
+			"rock":
+				var s := spr("ashrock", pos, 1, r / 12.0)
+				glow_spr(s, "ashrock_glow", 4.0)
+	var wall := _tex_mat("t_wall", Color(0.85, 0.83, 0.8))
+	for rr in w.ruin_walls:
+		var rect: Rect2 = rr
+		var c := to3(rect.get_center(), 0.9)
+		_box(Vector3(rect.size.x * S, 1.8, rect.size.y * S), c, wall)
+	# Beerensträucher
+	for b in w.bushes:
+		spr("bush%d" % rng.randi_range(0, 2), to3(b), 1, 1.2)
+	# Gras, Steine, Knochen (nur Deko, ohne Schatten)
+	var n := 0
+	for d in w.deco:
+		n += 1
+		if n % 3 != 0:
+			continue
+		var p: Vector2 = d[0]
+		var kind: String = d[3]
+		var z: int = w.zone_at(p.x)
+		if absf(p.y - w.road_y(p.x)) < 36.0:
+			continue
+		if kind == "grass" and z <= 2:
+			var g := spr("grass%d" % rng.randi_range(0, 3), to3(p), 1, 1.0, false)
+			if z == 2:
+				g.modulate = Color(0.6, 0.75, 0.65)
+		elif kind == "bone":
+			spr("bones", to3(p), 1, 1.0, false)
+		elif kind == "grass" and z == 3 and rng.randf() < 0.3:
+			spr("rock", to3(p), 1, 0.8, false)
+	# Dichter Wald am Kartenrand
+	var x := 0.0
+	while x <= Data.MAP_W:
+		for row in 3:
+			var top := Vector2(x + rng.randf_range(-20, 20), -30.0 - row * 50.0)
+			var bot := Vector2(x + rng.randf_range(-20, 20), Data.MAP_H + 30.0 + row * 50.0)
+			var tn := "pine%d" % rng.randi_range(0, 2) if w.zone_at(x) < 3 else "deadtree"
+			spr(tn, to3(top), 1, 1.3, row == 0)
+			if row > 0 or rng.randf() < 0.5:
+				spr(tn, to3(bot), 1, 1.3, false)
+		x += 70.0
+	# Knochenkreis um den Drachenhorst
+	for i in 18:
+		var a := float(i) / 18.0 * TAU
+		spr("pillar", to3(w.dragon_pos + Vector2.RIGHT.rotated(a) * 330.0), 1, 1.1)
+
+
+func _village() -> void:
+	var w = main.world
+	var plank := _tex_mat("t_plank")
+	var stone := _tex_mat("t_wall")
+	var roof := _tex_mat("t_roof")
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(1, 0.7, 0.35)
+	glow.emission_enabled = true
+	glow.emission = Color(1, 0.65, 0.3)
+	glow.emission_energy_multiplier = 3.0
+	var door := StandardMaterial3D.new()
+	door.albedo_color = Color(0.16, 0.1, 0.07)
+	for hr in w.houses:
+		var r: Rect2 = hr
+		var size := Vector3(r.size.x * S, 2.6, r.size.y * S)
+		var p := to3(r.get_center())
+		_box(Vector3(size.x, 0.6, size.z), p + Vector3(0, 0.3, 0), stone)
+		_box(Vector3(size.x, size.y - 0.6, size.z), p + Vector3(0, 0.6 + (size.y - 0.6) / 2.0, 0), plank)
+		var pr := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(size.x + 0.6, 1.8, size.z + 0.6)
+		pr.mesh = pm
+		pr.position = p + Vector3(0, size.y + 0.9, 0)
+		pr.material_override = roof
+		add_child(pr)
+		var front := p.z + size.z / 2.0 + 0.01
+		_box(Vector3(0.5, 0.5, 0.05), Vector3(p.x - size.x * 0.25, 1.6, front), glow)
+		_box(Vector3(0.5, 0.5, 0.05), Vector3(p.x + size.x * 0.25, 1.6, front), glow)
+		_box(Vector3(0.7, 1.3, 0.05), Vector3(p.x, 1.25, front), door)
+		var l := OmniLight3D.new()
+		l.light_color = Color(1, 0.6, 0.3)
+		l.omni_range = 4.0
+		l.position = Vector3(p.x, 1.6, front + 0.8)
+		add_child(l)
+		night_lights.append(l)
+	# Lager
+	for i in 3:
+		spr("crate", to3(w.storage_pos + Vector2(-22 + i * 22, (i % 2) * 8)), 1, 1.1)
+	# Laternen
+	for off in [Vector2(-150, -90), Vector2(160, 90), Vector2(-60, 170)]:
+		var lp: Vector2 = w.camp_pos + off
+		var ls := spr("lantern", to3(lp))
+		glow_spr(ls, "lantern_glow", 5.0)
+		var l := OmniLight3D.new()
+		l.light_color = Color(1, 0.75, 0.45)
+		l.omni_range = 6.0
+		l.position = to3(lp, 1.9)
+		add_child(l)
+		night_lights.append(l)
+	spr("sign", to3(w.camp_pos + Vector2(330, 110)))
+	for i in 4:
+		spr("fence", to3(w.camp_pos + Vector2(-330 + i * 34, 230)))
+	# Lagerfeuer
+	var fp := to3(w.camp_pos)
+	spr("campfire", fp, 1, 1.3)
+	fire_light = OmniLight3D.new()
+	fire_light.light_color = Color(1, 0.55, 0.2)
+	fire_light.omni_range = 8.0
+	fire_light.shadow_enabled = true
+	fire_light.position = fp + Vector3(0, 0.7, 0)
+	add_child(fire_light)
+	add_child(_particles(fp + Vector3(0, 0.3, 0), Color(1, 0.55, 0.15), 40, 0.1, Vector3(0.15, 0.05, 0.15), Vector3(0, 1.6, 0), 0.7, 5.0))
+	add_child(_particles(fp + Vector3(0, 0.4, 0), Color(1, 0.8, 0.4), 18, 0.04, Vector3(0.2, 0.1, 0.2), Vector3(0, 2.5, 0), 1.8, 8.0))
+
+
+func _waystones() -> void:
+	for wsn in main.world.waystones:
+		var s := spr("waystone", to3(wsn.position), 1, 1.2)
+		var g := glow_spr(s, "waystone_on_glow", 5.0)
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.45, 0.7, 1.0)
+		l.omni_range = 4.5
+		l.light_energy = 1.4
+		l.position = to3(wsn.position, 1.4)
+		add_child(l)
+		stones[wsn.id] = {"spr": s, "glow": g, "light": l}
+
+
+func _effects() -> void:
+	var c := to3(main.world.camp_pos)
+	fireflies = _particles(c + Vector3(6, 1.2, 0), Color(0.8, 1.0, 0.4), 70, 0.05, Vector3(16, 1.0, 14), Vector3(0, 0.1, 0), 6.0, 6.0)
+	add_child(fireflies)
+	# Asche, die im Drachenhorst herabrieselt
+	var d := to3(main.world.dragon_pos)
+	add_child(_particles(d + Vector3(-6, 4, 0), Color(1, 0.45, 0.15), 120, 0.05, Vector3(22, 3, 18), Vector3(0.2, -0.3, 0), 8.0, 4.0))
+
+
+func _particles(pos: Vector3, col: Color, amount: int, size: float, box: Vector3, vel: Vector3, life: float, energy: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = box
+	p.direction = vel.normalized() if vel.length() > 0 else Vector3.UP
+	p.initial_velocity_min = vel.length() * 0.5
+	p.initial_velocity_max = vel.length()
+	p.spread = 25.0
+	p.gravity = Vector3.ZERO
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.2
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = energy
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.material = m
+	p.mesh = q
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	p.color_ramp = g
+	return p
+
+
+# ---------- Tag und Nacht ----------
+# Stimmungen: [Sonnenwinkel, Sonnenfarbe, Sonnenkraft, Himmel oben, Horizont, Umgebungslicht, Umgebungskraft, Nebelfarbe, Lampen]
+const MOODS := {
+	"nacht": [Vector3(-40, 30, 0), Color(0.55, 0.65, 1.0), 0.35, Color(0.02, 0.03, 0.08), Color(0.08, 0.1, 0.2), Color(0.18, 0.22, 0.42), 0.4, Color(0.1, 0.12, 0.2), 3.0],
+	"morgen": [Vector3(-20, 70, 0), Color(1.0, 0.75, 0.6), 1.1, Color(0.25, 0.3, 0.55), Color(0.9, 0.65, 0.5), Color(0.45, 0.42, 0.55), 0.5, Color(0.55, 0.45, 0.5), 0.8],
+	"tag": [Vector3(-52, -30, 0), Color(1.0, 0.95, 0.85), 1.5, Color(0.3, 0.45, 0.75), Color(0.7, 0.78, 0.85), Color(0.6, 0.65, 0.75), 0.6, Color(0.6, 0.66, 0.75), 0.0],
+	"abend": [Vector3(-18, -60, 0), Color(1.0, 0.62, 0.38), 1.3, Color(0.16, 0.14, 0.3), Color(0.85, 0.45, 0.3), Color(0.38, 0.33, 0.5), 0.55, Color(0.5, 0.36, 0.42), 2.2],
+}
+# Ablauf über den Tag: [Tageszeit, Stimmung]
+const TIMELINE := [[0.0, "nacht"], [0.2, "nacht"], [0.27, "morgen"], [0.36, "tag"], [0.66, "tag"], [0.74, "abend"], [0.82, "nacht"], [1.0, "nacht"]]
+
+
+func clock_text() -> String:
+	var hours := time_of_day * 24.0
+	return "%02d:%02d" % [floori(hours), floori(fmod(hours, 1.0) * 60.0)]
+
+
+func is_night() -> bool:
+	return time_of_day < 0.25 or time_of_day > 0.8
+
+
+func apply_light() -> void:
+	var a: Array = TIMELINE[0]
+	var b: Array = TIMELINE[1]
+	for i in TIMELINE.size() - 1:
+		if time_of_day >= TIMELINE[i][0] and time_of_day <= TIMELINE[i + 1][0]:
+			a = TIMELINE[i]
+			b = TIMELINE[i + 1]
+			break
+	var span: float = maxf(0.0001, b[0] - a[0])
+	var k: float = clampf((time_of_day - a[0]) / span, 0.0, 1.0)
+	var ma: Array = MOODS[a[1]]
+	var mb: Array = MOODS[b[1]]
+	# Gebiet: je weiter östlich, desto düsterer (Drachenhorst rötlich)
+	var px: float = main.player.position.x
+	var gloom: float = clampf((px - 2200.0) / 500.0, 0.0, 1.0) * 0.7 + clampf((px - 3700.0) / 1500.0, 0.0, 1.0) * 0.3
+	var ember: float = clampf((px - 5000.0) / 600.0, 0.0, 1.0) * 0.6
+	var ra: Vector3 = ma[0]
+	var rb: Vector3 = mb[0]
+	sun.rotation_degrees = ra.lerp(rb, k)
+	var sc: Color = (ma[1] as Color).lerp(mb[1], k)
+	sun.light_color = sc.lerp(Color(1.0, 0.5, 0.35), ember * 0.6)
+	sun.light_energy = lerpf(ma[2], mb[2], k) * (1.0 - gloom * 0.5)
+	sky_mat.sky_top_color = (ma[3] as Color).lerp(mb[3], k).lerp(Color(0.12, 0.04, 0.03), ember * 0.6)
+	sky_mat.sky_horizon_color = (ma[4] as Color).lerp(mb[4], k).lerp(Color(0.5, 0.15, 0.08), ember * 0.6)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.4)
+	env.ambient_light_color = (ma[5] as Color).lerp(mb[5], k).lerp(Color(0.4, 0.2, 0.18), ember * 0.5)
+	env.ambient_light_energy = lerpf(ma[6], mb[6], k) * (1.0 - gloom * 0.45)
+	var fogc: Color = (ma[7] as Color).lerp(mb[7], k)
+	fogc = fogc.lerp(Color(0.08, 0.12, 0.1), gloom * 0.7).lerp(Color(0.45, 0.16, 0.1), ember * 0.7)
+	env.fog_light_color = fogc
+	env.volumetric_fog_albedo = fogc.lightened(0.3)
+	env.volumetric_fog_density = 0.003 + gloom * 0.012
+	var lamp: float = lerpf(ma[8], mb[8], k)
+	for l in night_lights:
+		l.light_energy = lamp
+	fireflies.emitting = is_night()
+
+
+# ---------- Jedes Bild ----------
+func _process(delta: float) -> void:
+	if main == null:
+		return
+	t += delta
+	if not get_tree().paused:
+		time_of_day = fmod(time_of_day + delta / DAY_LENGTH, 1.0)
+	if fire_light:
+		fire_light.light_energy = 2.6 + sin(t * 13.0) * 0.35 + sin(t * 7.3) * 0.25
+	var gm: ShaderMaterial = get_meta("ground_mat")
+	gm.set_shader_parameter("time_s", t)
+	apply_light()
+	_sync_bodies()
+	_sync_shots()
+	_sync_stones()
+	_fade_occluders()
+	_draw_fx()
+	_place_camera(delta)
+
+
+func _place_camera(delta: float) -> void:
+	var p = main.player
+	var want := to3(p.position)
+	# Kamera bleibt innerhalb der Karte
+	want.x = clampf(want.x, 12.0, Data.MAP_W * S - 12.0)
+	want.z = clampf(want.z, 6.0, Data.MAP_H * S - 2.0)
+	cam_target = cam_target.lerp(want, clampf(delta * 6.0, 0.0, 1.0))
+	shake = maxf(0.0, shake - delta * 2.5)
+	var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.25
+	cam.position = cam_target + Vector3(0, 15.5, 21.0) + sh
+	cam.look_at(cam_target + Vector3(0, 0.8, 0) + sh)
+
+
+# Bäume vor dem Helden werden durchsichtig, damit man ihn immer sieht
+func _fade_occluders() -> void:
+	var hp: Vector3 = to3(main.player.position)
+	for s in tall:
+		var d: Vector3 = s.position - hp
+		var hide: bool = d.z > -0.3 and d.z < 6.0 and absf(d.x) < 2.4
+		var faded: bool = s.alpha_cut == SpriteBase3D.ALPHA_CUT_DISABLED
+		if hide == faded:
+			continue
+		s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED if hide else SpriteBase3D.ALPHA_CUT_DISCARD
+		var c: Color = s.modulate
+		c.a = 0.35 if hide else 1.0
+		s.modulate = c
+
+
+func add_shake(a: float) -> void:
+	shake = minf(1.0, shake + a)
+
+
+func _look_of(n) -> Array:
+	if n == main.player:
+		return LOOKS["player"]
+	if n.is_in_group("npcs"):
+		return LOOKS.get(n.role, LOOKS["holzfaeller"])
+	return LOOKS.get(n.type_id, LOOKS["goblin"])
+
+
+func _sync_bodies() -> void:
+	var seen := {}
+	var list: Array = [main.player]
+	list.append_array(get_tree().get_nodes_in_group("npcs"))
+	list.append_array(get_tree().get_nodes_in_group("enemies"))
+	for n in list:
+		var id: int = n.get_instance_id()
+		seen[id] = true
+		if not bodies.has(id):
+			var look: Array = _look_of(n)
+			var s := spr(look[0], to3(n.position), look[1], look[2])
+			var g := glow_spr(s, look[0] + "_glow", 6.0)
+			bodies[id] = {"spr": s, "glow": g, "h": s.texture.get_height() * s.pixel_size if s.texture else 1.5, "last": n.position, "walk": 0.0}
+		var b: Dictionary = bodies[id]
+		_update_body(n, b)
+	for id in bodies.keys():
+		if not seen.has(id):
+			var b: Dictionary = bodies[id]
+			(b["spr"] as Sprite3D).queue_free()
+			bodies.erase(id)
+
+
+func _update_body(n, b: Dictionary) -> void:
+	var s: Sprite3D = b["spr"]
+	var pos: Vector2 = n.position
+	var moved: float = pos.distance_to(b["last"])
+	b["last"] = pos
+	s.position = to3(pos)
+	var face := Vector2.RIGHT
+	if n == main.player:
+		face = n.facing
+	elif "face" in n:
+		face = n.face
+	if absf(face.x) > 0.15:
+		s.flip_h = face.x < 0.0
+	# Laufen: Bilder wechseln
+	if moved > 0.4:
+		b["walk"] = float(b["walk"]) + moved * 0.06
+	var frames: int = s.hframes
+	if frames > 1:
+		s.frame = int(b["walk"]) % frames if moved > 0.4 else 0
+	var col := Color(1, 1, 1)
+	var squash := 1.0
+	if n == main.player:
+		if n.hurt_flash > 0.0:
+			col = Color(2.0, 0.6, 0.6)
+		elif n.dodge_t >= 0.0:
+			col = Color(0.7, 0.9, 1.6)
+		elif n.perfect_flash > 0.0:
+			col = Color(2.0, 1.7, 0.9)
+		if n.downed:
+			col = Color(0.4, 0.4, 0.45)
+			squash = 0.35
+		if n.atk_t >= 0.0:
+			s.frame = 2
+	elif n.is_in_group("npcs"):
+		if n.flash > 0.0:
+			col = Color(2.0, 0.7, 0.7)
+		s.visible = n.visible and not n.downed
+	else:
+		if n.flash > 0.0:
+			col = Color(2.2, 2.2, 2.2)
+		elif n.state == n.S.STUNNED:
+			col = Color(0.7, 0.75, 1.4)
+		elif n.state == n.S.WINDUP:
+			var p: float = clampf(n.state_t / maxf(0.01, n.cur_windup), 0.0, 1.0)
+			var wc := Color(1.6, 0.6, 0.5) if n.unblockable else Color(1.5, 1.3, 0.7)
+			col = Color(1, 1, 1).lerp(wc, p)
+		if n.hp <= 0.0:
+			col = Color(0.3, 0.3, 0.3)
+		if n.legendary and n.enraged:
+			col = col * Color(1.3, 0.8, 0.7)
+	s.modulate = col
+	s.scale = Vector3(1, squash, 1)
+
+
+func _sync_shots() -> void:
+	var seen := {}
+	for p in get_tree().get_nodes_in_group("projectiles"):
+		var id: int = p.get_instance_id()
+		seen[id] = true
+		if not shots.has(id):
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.06, 0.06, 0.6)
+			mi.mesh = bm
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.9, 0.85, 0.7)
+			m.emission_enabled = true
+			m.emission = Color(1, 0.9, 0.6)
+			m.emission_energy_multiplier = 1.5
+			mi.material_override = m
+			add_child(mi)
+			shots[id] = mi
+		var mesh: MeshInstance3D = shots[id]
+		mesh.position = to3(p.position, 1.0)
+		var v: Vector2 = p.vel
+		if v.length() > 0.1:
+			mesh.look_at(mesh.position + Vector3(v.x, 0, v.y), Vector3.UP)
+	for id in shots.keys():
+		if not seen.has(id):
+			(shots[id] as MeshInstance3D).queue_free()
+			shots.erase(id)
+
+
+func _sync_stones() -> void:
+	for wsn in main.world.waystones:
+		var st: Dictionary = stones[wsn.id]
+		var s: Sprite3D = st["spr"]
+		var on: bool = wsn.active
+		s.texture = tex("waystone_on") if on else tex("waystone")
+		if st["glow"] != null:
+			(st["glow"] as Sprite3D).visible = on
+		var l: OmniLight3D = st["light"]
+		l.visible = on
+		l.light_energy = 1.2 + 0.3 * sin(t * 2.5) + wsn.flash * 4.0
+
+
+# ---------- Kampf-Anzeigen auf dem Boden ----------
+func _tri(a: Vector2, b: Vector2, c: Vector2, col: Color, h: float = 0.04) -> void:
+	for p in [a, b, c]:
+		fx_mesh.surface_set_color(col)
+		fx_mesh.surface_add_vertex(to3(p, h))
+
+
+func fx_sector(center: Vector2, angle: float, half: float, r: float, col: Color, h: float = 0.04) -> void:
+	if r <= 1.0:
+		return
+	var segs := 18
+	for i in segs:
+		var a0 := angle - half + 2.0 * half * float(i) / float(segs)
+		var a1 := angle - half + 2.0 * half * float(i + 1) / float(segs)
+		_tri(center, center + Vector2.RIGHT.rotated(a0) * r, center + Vector2.RIGHT.rotated(a1) * r, col, h)
+
+
+func fx_circle(center: Vector2, r: float, col: Color, h: float = 0.04) -> void:
+	fx_sector(center, 0.0, PI, r, col, h)
+
+
+func fx_ring(center: Vector2, r: float, width: float, col: Color, a0: float = 0.0, a1: float = TAU, h: float = 0.06) -> void:
+	var segs := 32
+	for i in segs:
+		var x0 := a0 + (a1 - a0) * float(i) / float(segs)
+		var x1 := a0 + (a1 - a0) * float(i + 1) / float(segs)
+		var i0 := center + Vector2.RIGHT.rotated(x0) * (r - width * 0.5)
+		var o0 := center + Vector2.RIGHT.rotated(x0) * (r + width * 0.5)
+		var i1 := center + Vector2.RIGHT.rotated(x1) * (r - width * 0.5)
+		var o1 := center + Vector2.RIGHT.rotated(x1) * (r + width * 0.5)
+		_tri(i0, o0, o1, col, h)
+		_tri(i0, o1, i1, col, h)
+
+
+func fx_line(a: Vector2, b: Vector2, width: float, col: Color, h: float = 0.05) -> void:
+	var n := (b - a).normalized().orthogonal() * width * 0.5
+	_tri(a - n, a + n, b + n, col, h)
+	_tri(a - n, b + n, b - n, col, h)
+
+
+func _draw_fx() -> void:
+	fx_mesh.clear_surfaces()
+	fx_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Dummy-Dreieck, damit die Fläche nie leer ist
+	_tri(Vector2.ZERO, Vector2(0.1, 0), Vector2(0, 0.1), Color(0, 0, 0, 0))
+	var p = main.player
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.state == e.S.WINDUP:
+			_telegraph(e, p)
+		if e.legendary and e.enraged:
+			fx_ring(e.position, e.radius * 1.6 + sin(t * 10.0) * 4.0, 5.0, Color(1, 0.3, 0.1, 0.5))
+	# Held: Schwerthieb, Schild, Perfekt-Block
+	if not p.downed:
+		var fa: float = p.facing.angle()
+		if p.atk_t >= 0.0:
+			var q: float = clampf(p.atk_t / 0.2, 0.0, 1.0)
+			fx_ring(p.position, 40.0, 14.0, Color(1, 1, 1, 0.45 * (1.0 - q * 0.5)), fa - 1.3, fa - 1.3 + 2.6 * q, 0.5)
+		if p.blocking:
+			var c := Color(1, 0.85, 0.35, 0.9) if p.block_since <= p.perfect_window() else Color(0.75, 0.8, 0.9, 0.8)
+			fx_ring(p.position, p.RADIUS + 9.0, 6.0, c, fa - 0.95, fa + 0.95, 0.4)
+		if p.perfect_flash > 0.0:
+			var k: float = 1.0 - p.perfect_flash / 0.4
+			fx_ring(p.position, p.RADIUS + 10.0 + k * 40.0, 4.0, Color(1, 0.85, 0.35, 1.0 - k))
+		if p.riposte_t > 0.0:
+			fx_ring(p.position, p.RADIUS + 4.0, 3.0, Color(1, 0.8, 0.4, 0.5 + 0.3 * sin(t * 12.0)))
+		# kleiner Richtungs-Pfeil unter dem Helden
+		fx_sector(p.position + p.facing * 18.0, fa, 0.5, 10.0, Color(1, 0.95, 0.8, 0.35))
+	fx_mesh.surface_end()
+
+
+func _telegraph(e, p) -> void:
+	var q: float = clampf(e.state_t / maxf(0.01, e.cur_windup), 0.0, 1.0)
+	var c := Color(1, 0.18, 0.12) if e.unblockable else Color(1, 0.82, 0.3)
+	var a: float = e.attack_dir.angle()
+	var pos: Vector2 = e.position
+	match e.attack_kind:
+		"melee":
+			var r: float = e.reach + 10.0
+			fx_sector(pos, a, 1.0, r, Color(c, 0.18))
+			fx_sector(pos, a, 1.0, r * q, Color(c, 0.4), 0.05)
+		"slam":
+			var center: Vector2 = pos + e.attack_dir * e.reach * 0.6
+			fx_circle(center, e.reach * 1.1, Color(c, 0.18))
+			fx_circle(center, e.reach * 1.1 * q, Color(c, 0.4), 0.05)
+		"breath":
+			fx_sector(pos, a, 0.4, 300.0, Color(c, 0.18))
+			fx_sector(pos, a, 0.4, 300.0 * q, Color(c, 0.4), 0.05)
+		"tail":
+			fx_circle(pos, e.radius + 110.0, Color(c, 0.18))
+			fx_circle(pos, (e.radius + 110.0) * q, Color(c, 0.35), 0.05)
+		"shot":
+			fx_line(pos, pos + e.attack_dir * 320.0, 3.0, Color(c, 0.2 + 0.5 * q))
+	if e.target != p or not main.hint_enabled or e.unblockable or e.attack_kind == "shot":
+		return
+	var remaining: float = e.cur_windup - e.state_t
+	if remaining <= 0.6:
+		var k: float = remaining / 0.6
+		var base_r: float = p.RADIUS + 7.0
+		var in_window: bool = remaining <= p.perfect_window()
+		fx_ring(p.position, base_r, 1.5, Color(1, 1, 1, 0.3))
+		fx_ring(p.position, base_r + k * 50.0, 4.0 if in_window else 2.0, Color(1, 0.85, 0.3, 0.95) if in_window else Color(1, 1, 1, 0.8))
+
+
+# ---------- Für Texte über den Köpfen ----------
+func head_height(n) -> float:
+	var b = bodies.get(n.get_instance_id())
+	if b == null:
+		return 1.6
+	return float(b["h"])
+
+
+func to_screen(p: Vector2, h: float) -> Vector2:
+	var w := to3(p, h)
+	if cam.is_position_behind(w):
+		return Vector2(-9999, -9999)
+	return cam.unproject_position(w)

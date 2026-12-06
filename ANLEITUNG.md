@@ -1,0 +1,64 @@
+# Projekt Nautilus – Prototyp 0.3 (HD-2D) · So startest du ihn
+
+## 1. Godot herunterladen (einmalig, kostenlos)
+1. Öffne https://godotengine.org/download
+2. Lade **Godot 4.7** herunter (die normale Version, **nicht** „.NET“).
+3. Entpacke die ZIP-Datei. Darin liegt eine Datei wie `Godot_v4.7.2-stable_win64.exe`.
+   Installieren musst du nichts, ein Doppelklick startet Godot.
+
+## 2. Projekt öffnen
+1. Entpacke `projekt-nautilus-prototyp.zip` irgendwohin, z. B. in „Dokumente“.
+2. Starte Godot. Es öffnet sich der **Projekt-Manager**.
+3. Klicke auf **„Importieren“** und wähle im entpackten Ordner die Datei `project.godot`.
+4. Klicke auf **„Importieren & Bearbeiten“**. Beim ersten Öffnen lädt Godot kurz.
+
+## 3. Spiel starten
+- Drücke **F5** (oder oben rechts auf das ▶-Dreieck).
+- Beenden: Fenster schließen oder **F8**.
+
+## Steuerung
+| Taste | Aktion |
+|---|---|
+| W A S D / Pfeiltasten | Bewegen |
+| Linke Maustaste / J | Angreifen |
+| Rechte Maustaste / K (halten) | Blocken |
+| Leertaste / Umschalt | Ausweichrolle |
+| Tab / C | Status-Fenster (pausiert das Spiel) |
+| H | Perfekt-Block-Hinweis an/aus |
+| F1 | Steuerung anzeigen |
+| M | Weltkarte |
+| E (am Wegstein) | Reisen |
+| F9 (zweimal) | Neues Spiel (löscht den Spielstand) |
+| F3 | Ansicht wechseln: HD-2D / alte Draufsicht |
+
+Ein Xbox-Controller geht auch (A ausweichen, X angreifen, RB blocken, Linker Stick bewegen).
+
+## Kampf in 30 Sekunden
+- **Gelbe Fläche** unter einem Monster = Angriff kommt, **blockbar**.
+- **Rote Fläche** = **nicht** blockbar → mit der Rolle ausweichen!
+- Ein Ring schließt sich um dich. Wird er **golden** („BLOCK!“), jetzt Block drücken = **Perfekt-Block**:
+  kein Schaden, das Monster taumelt, dein nächster Schlag trifft doppelt.
+- Fertigkeiten steigen durch **Benutzen**. Grenze: Stufe × 5.
+- Wirst du besiegt, bringt dich „Rettung“ ins Dorf (−25 % EP, kurz erschöpft).
+- Westen = Dorf (sicher). Je weiter nach **Osten**, desto stärker die Monster. Ganz im Osten: ein Drache.
+
+## HD-2D-Grafik (neu in 0.3)
+- Die Welt wird jetzt in 3D mit Pixel-Figuren gezeigt: Licht, Schatten, Nebel, Leuchten, Tiefenunschärfe.
+- **Tag und Nacht:** Ein Tag dauert 16 Minuten. Nachts leuchten Fenster, Laternen und Glühwürmchen. Die Uhrzeit steht links oben.
+- Je weiter nach Osten, desto düsterer: Der Dunkelwald ist finster, der Drachenhorst glüht rot.
+- Bäume vor deinem Helden werden durchsichtig.
+- Läuft das Spiel ruckelig oder bleibt das Bild schwarz: **F3** schaltet auf die alte Draufsicht zurück.
+- Wichtig nach dem Update: Godot **einmal schließen und neu öffnen**, weil die Render-Art auf „Forward+“ umgestellt wurde.
+- Alle Grafiken sind selbst erzeugt (Skripte im Ordner `werkzeuge`), es gibt keine fremden Assets.
+
+## Speichern und Wegsteine (neu in 0.2)
+- Das Spiel **speichert automatisch** alle 30 Sekunden, beim Aktivieren eines Wegsteins, nach jeder Reise und beim Schließen des Fensters. Beim nächsten Start geht es dort weiter.
+- **Wegsteine** (graue Steine mit Rune) aktivierst du durch Berühren. Aktive Steine leuchten blau.
+- Steh an einem aktiven Wegstein und drück **E**: Die Karte öffnet sich, wähle das Ziel mit W/S und E (oder klick es an).
+- Reisen geht nicht mitten im Kampf, danach brauchen die Steine 30 Sekunden Pause.
+- Der Spielstand liegt unter `%APPDATA%\Godot\app_userdata\Projekt Nautilus - Prototyp\spielstand.json`.
+
+## Was ich beim Testen gern wüsste
+1. Fühlt sich der Kampf gut an (zu schnell, zu langsam)?
+2. Ist der Perfekt-Block zu leicht oder zu schwer?
+3. Was fehlt dir am meisten?

@@ -1,0 +1,648 @@
+# Hauptskript: baut die Welt, setzt Held, Dorfbewohner und Monster hinein,
+# hält die Welt voller Monster und beobachtet deinen Kampfstil (anpassende KI).
+extends Node2D
+
+const Data = preload("res://scripts/data.gd")
+const World = preload("res://scripts/world.gd")
+const Player = preload("res://scripts/player.gd")
+const Enemy = preload("res://scripts/enemy.gd")
+const NPC = preload("res://scripts/npc.gd")
+const FloatText = preload("res://scripts/float_text.gd")
+const Hud = preload("res://scripts/hud.gd")
+const Save = preload("res://scripts/save.gd")
+const View3D = preload("res://scripts/view3d.gd")
+
+var world
+var player
+var hud
+var entities: Node2D
+var effects: Node2D
+var darkness: CanvasModulate
+var tokens := {}
+var village := {"holz": 0, "nahrung": 0}
+var messages := []
+var hint_enabled := true
+var autotest := false
+var style := {"blocks": 0, "perfect": 0, "dodges": 0, "dodged": 0, "hits": 0}
+var adapt_unblock := 0.0
+var adapt_feint := 0.0
+var adapt_t := 0.0
+var zone_counts := {}
+var spawn_t := 0.0
+var dragon_respawn := 0.0
+var pack_counter := 0
+var current_zone := -1
+var time_alive := 0.0
+var kills := 0
+var errors := []
+var playtime := 0.0
+var autosave_t := 30.0
+var saved_flash := 0.0
+var travel_cd := 0.0
+var new_game_t := 0.0
+var use_save := true
+var view3d
+var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
+
+
+func _ready() -> void:
+	randomize()
+	Data.setup_input()
+	autotest = "--autotest" in OS.get_cmdline_user_args()
+	world = World.new()
+	add_child(world)
+	world.build()
+	entities = Node2D.new()
+	entities.y_sort_enabled = true
+	add_child(entities)
+	effects = Node2D.new()
+	effects.z_index = 50
+	add_child(effects)
+	darkness = CanvasModulate.new()
+	add_child(darkness)
+	player = Player.new()
+	player.main = self
+	player.position = world.camp_pos + Vector2(60, 40)
+	entities.add_child(player)
+	_add_npc("holzfaeller", "Arn", world.storage_pos + Vector2(40, 60))
+	_add_npc("sammlerin", "Mira", world.storage_pos + Vector2(-40, 60))
+	_add_npc("jaeger", "Brandt", Vector2(900, 1600))
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	hud = Hud.new()
+	hud.main = self
+	layer.add_child(hud)
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args())
+	var loaded := false
+	if use_save:
+		loaded = Save.read(self)
+	for z in Data.ZONES.size():
+		zone_counts[z] = 0
+	for z in range(1, Data.ZONES.size()):
+		while zone_counts[z] < Data.ZONES[z]["target"]:
+			_spawn_group(z, false)
+	if dragon_respawn <= 0.0:
+		_spawn_dragon()
+	view3d = View3D.new()
+	add_child(view3d)
+	view3d.build(self)
+	if loaded:
+		view3d.time_of_day = Save.last_time_of_day
+	set_hd(true)
+	if loaded:
+		_clear_enemies_near(player.position, 500.0)
+		hud.help_open = false
+		log_msg("Willkommen zurück, Wanderer. Spielstand geladen (Stufe %d)." % player.level, Color(1, 0.9, 0.7))
+		log_msg("Das Spiel speichert alle 30 Sekunden und beim Schließen. F9 zweimal = neues Spiel.", Color(0.75, 0.75, 0.75))
+	else:
+		log_msg("Du erwachst in einer fremden Welt. Das Dorf Morgenrot gibt dir Schutz.", Color(1, 0.9, 0.7))
+		log_msg("Im Osten wimmelt es von Monstern. Je weiter du gehst, desto gefährlicher.", Color(0.9, 0.85, 0.75))
+		log_msg("Berühre Wegsteine, um sie zu aktivieren. M öffnet die Karte.", Color(0.6, 0.8, 1.0))
+	if autotest:
+		hud.help_open = false
+		_run_autotest()
+	elif "--shots" in OS.get_cmdline_user_args():
+		_run_shots()
+
+
+func _add_npc(role: String, n: String, pos: Vector2) -> void:
+	var npc := NPC.new()
+	npc.setup(self, role, n, pos)
+	entities.add_child(npc)
+
+
+# ---------- Monster-Bevölkerung ----------
+func _spawn_enemy(tid: String, lvl: int, pos: Vector2, pack: int):
+	var e := Enemy.new()
+	e.setup(self, tid, lvl, pos, pack)
+	entities.add_child(e)
+	zone_counts[e.zone] = zone_counts.get(e.zone, 0) + 1
+	return e
+
+
+func _spawn_group(z: int, away_from_player: bool) -> void:
+	var zd: Dictionary = Data.ZONES[z]
+	var table: Array = zd["table"]
+	var total := 0
+	for row in table:
+		total += row[1]
+	var r := randi() % total
+	var pick: Array = table[0]
+	for row in table:
+		r -= row[1]
+		if r < 0:
+			pick = row
+			break
+	var pos: Vector2 = world.random_point(z)
+	if away_from_player:
+		for i in 10:
+			if pos.distance_to(player.position) > 900.0:
+				break
+			pos = world.random_point(z)
+		if pos.distance_to(player.position) <= 900.0:
+			return
+	pack_counter += 1
+	var count := randi_range(pick[2], pick[3])
+	for i in count:
+		var lvl := randi_range(zd["lv"][0], zd["lv"][1])
+		var off := Vector2(randf_range(-50, 50), randf_range(-50, 50)) if i > 0 else Vector2.ZERO
+		_spawn_enemy(pick[0], lvl, pos + off, pack_counter)
+
+
+func _spawn_dragon() -> void:
+	_spawn_enemy("drache", 25, world.dragon_pos, -1)
+
+
+func on_enemy_killed(e, killer) -> void:
+	zone_counts[e.zone] -= 1
+	kills += 1
+	if e.hurt_by_player:
+		var f: float = clamp(1.0 + (e.level - player.level) * 0.12, 0.15, 2.5)
+		var g: float = round(e.xp_value * f)
+		player.gain_xp(g)
+		float_text(e.position + Vector2(0, -e.radius - 34), "+%d EP" % g, Color(0.75, 0.65, 1.0), 13)
+	if killer != null and is_instance_valid(killer) and killer != player and killer.has_method("gain_xp"):
+		killer.kills += 1
+		killer.gain_xp(e.xp_value * 0.6)
+		log_msg("%s hat einen %s erlegt." % [killer.npc_name, e.display_name], Color(0.7, 0.9, 1.0))
+	if e.legendary:
+		big_notice("LEGENDÄR BESIEGT", "Vharzul, der Aschendrache, ist gefallen. Doch Drachen kehren zurück …")
+		log_msg("Vharzul ist gefallen!", Color(1, 0.8, 0.3))
+		dragon_respawn = 240.0
+
+
+func _physics_process(delta: float) -> void:
+	time_alive += delta
+	playtime += delta
+	saved_flash = maxf(0.0, saved_flash - delta)
+	travel_cd = maxf(0.0, travel_cd - delta)
+	new_game_t = maxf(0.0, new_game_t - delta)
+	if use_save:
+		autosave_t -= delta
+		if autosave_t <= 0.0:
+			save_game()
+	_check_waystones()
+	# Welt bleibt monsterverseucht: Nachschub abseits des Spielers
+	spawn_t -= delta
+	if spawn_t <= 0.0:
+		spawn_t = 3.0
+		for z in range(1, Data.ZONES.size()):
+			if zone_counts[z] < Data.ZONES[z]["target"]:
+				_spawn_group(z, true)
+	if dragon_respawn > 0.0:
+		dragon_respawn -= delta
+		if dragon_respawn <= 0.0:
+			_spawn_dragon()
+			log_msg("Ein Brüllen hallt aus dem Osten. Vharzul ist zurück.", Color(1, 0.5, 0.3))
+	# Zone und Dunkelheit
+	var z: int = world.zone_at(player.position.x)
+	if z != current_zone:
+		current_zone = z
+		hud.show_zone(Data.ZONES[z]["name"], Data.ZONES[z]["sub"])
+	var k: float = clamp((player.position.x - 1000.0) / 5000.0, 0.0, 1.0)
+	darkness.color = Color(1, 1, 1).lerp(Color(0.78, 0.7, 0.76), k)
+	# Anpassende KI: alle 5 s den Kampfstil auswerten
+	adapt_t -= delta
+	if adapt_t <= 0.0:
+		adapt_t = 5.0
+		_adapt()
+	if autotest:
+		_bot_step()
+
+
+# ---------- Ansicht ----------
+func set_hd(on: bool) -> void:
+	hd = on
+	world.visible = not on
+	entities.visible = not on
+	effects.visible = not on
+	darkness.visible = not on
+	view3d.visible = on
+	if on:
+		view3d.cam.make_current()
+	else:
+		view3d.cam.clear_current(false)
+
+
+# ---------- Speichern ----------
+func save_game() -> void:
+	autosave_t = 30.0
+	if not use_save:
+		return
+	if Save.write(self):
+		saved_flash = 2.0
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and use_save and player != null:
+		Save.write(self)
+
+
+func request_new_game() -> void:
+	if new_game_t > 0.0:
+		use_save = false
+		Save.delete()
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+		return
+	new_game_t = 3.0
+	log_msg("Wirklich neu anfangen? Dein Fortschritt wird gelöscht. Zum Bestätigen F9 noch einmal drücken.", Color(1, 0.5, 0.4))
+
+
+# ---------- Wegsteine ----------
+func active_waystones() -> Array:
+	var ids := []
+	for w in world.waystones:
+		if w.active:
+			ids.append(w.id)
+	return ids
+
+
+func near_waystone(r: float = 75.0):
+	for w in world.waystones:
+		if w.active and player.position.distance_to(w.position) < r:
+			return w
+	return null
+
+
+func _check_waystones() -> void:
+	if player.downed:
+		return
+	for w in world.waystones:
+		if not w.active and player.position.distance_to(w.position) < 70.0:
+			world.activate_waystone(w.id, true)
+			big_notice("WEGSTEIN AKTIVIERT", "%s ist jetzt mit deinen anderen Wegsteinen verbunden." % w.stone_name)
+			log_msg("%s aktiviert. An einem Wegstein E drücken (oder M), um zu reisen." % w.stone_name, Color(0.6, 0.8, 1.0))
+			save_game()
+
+
+func in_combat() -> bool:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.target == player and e.hp > 0.0 and e.position.distance_to(player.position) < 520.0:
+			return true
+	return false
+
+
+# Gibt einen Grund zurück, warum Reisen gerade nicht geht ("" = alles gut).
+func travel_block_reason() -> String:
+	if near_waystone() == null:
+		return "Reisen geht nur, wenn du an einem aktiven Wegstein stehst."
+	if travel_cd > 0.0:
+		return "Die Wegsteine sammeln noch Kraft (%d s)." % ceil(travel_cd)
+	if in_combat():
+		return "Nicht während eines Kampfes!"
+	return ""
+
+
+func travel_to(id: String) -> bool:
+	var w = world.waystone_by_id(id)
+	if w == null or not w.active or travel_block_reason() != "":
+		return false
+	release_all_tokens(player)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.target == player:
+			e._lose_target()
+	player.position = w.position + Vector2(0, 60)
+	player.velocity = Vector2.ZERO
+	travel_cd = 30.0
+	float_text(player.position + Vector2(0, -40), "Gereist", Color(0.6, 0.8, 1.0), 16)
+	log_msg("Du reist zum %s." % w.stone_name, Color(0.6, 0.8, 1.0))
+	save_game()
+	return true
+
+
+func _clear_enemies_near(pos: Vector2, r: float) -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not e.legendary and e.position.distance_to(pos) < r:
+			zone_counts[e.zone] -= 1
+			e.remove_from_group("enemies")
+			e.queue_free()
+
+
+func _adapt() -> void:
+	var total: float = style["blocks"] + style["dodged"] + style["hits"]
+	if total < 12.0:
+		return
+	var block_ratio: float = style["blocks"] / total
+	var dodge_ratio: float = style["dodged"] / total
+	var new_unblock: float = clamp((block_ratio - 0.5) * 0.6, 0.0, 0.25)
+	var new_feint: float = clamp((dodge_ratio - 0.35) * 0.8, 0.0, 0.25)
+	if new_unblock > 0.05 and adapt_unblock <= 0.05:
+		log_msg("Die Monster haben deine Blockfreude bemerkt: mehr rote Wuchtangriffe!", Color(1, 0.5, 0.4))
+	if new_feint > 0.05 and adapt_feint <= 0.05:
+		log_msg("Die Monster durchschauen dein Ausweichen: sie täuschen jetzt öfter an.", Color(1, 0.5, 0.4))
+	adapt_unblock = new_unblock
+	adapt_feint = new_feint
+
+
+func adapt_text() -> String:
+	if adapt_unblock > 0.05 and adapt_feint > 0.05:
+		return "Antwort der Monster: mehr Wuchtangriffe und Finten."
+	if adapt_unblock > 0.05:
+		return "Antwort der Monster: mehr unblockbare Wuchtangriffe (+%d %%)." % round(adapt_unblock * 100.0)
+	if adapt_feint > 0.05:
+		return "Antwort der Monster: unregelmäßigere Angriffe (Finten)."
+	return "Noch keine Anpassung. Kämpfe weiter …"
+
+
+func zone_name() -> String:
+	return Data.ZONES[maxi(current_zone, 0)]["name"]
+
+
+# ---------- Angriffs-Plätze (max. 2 Monster greifen den Helden gleichzeitig an) ----------
+func _max_tokens(t) -> int:
+	return 2 if t == player else 1
+
+
+func try_token(t, e) -> bool:
+	var id: int = t.get_instance_id()
+	var c: int = tokens.get(id, 0)
+	if c < _max_tokens(t):
+		tokens[id] = c + 1
+		e.token_id = id
+		return true
+	return false
+
+
+func token_free(t) -> bool:
+	return tokens.get(t.get_instance_id(), 0) < _max_tokens(t)
+
+
+func release_token(id: int) -> void:
+	tokens[id] = maxi(0, tokens.get(id, 0) - 1)
+
+
+func release_all_tokens(t) -> void:
+	var id: int = t.get_instance_id()
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.token_id == id:
+			e.token_id = 0
+	tokens[id] = 0
+
+
+func nearest_enemy(pos: Vector2, r: float):
+	var best = null
+	var bd := r
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.hp <= 0.0:
+			continue
+		var dd := pos.distance_to(e.position)
+		if dd < bd:
+			bd = dd
+			best = e
+	return best
+
+
+func call_hunter(e) -> void:
+	for n in get_tree().get_nodes_in_group("npcs"):
+		if n.role == "jaeger":
+			n.engage(e)
+
+
+# ---------- Texte ----------
+func log_msg(text: String, col: Color = Color.WHITE) -> void:
+	messages.append([text, col, time_alive])
+	if messages.size() > 40:
+		messages.pop_front()
+	if autotest:
+		print("[LOG] ", text)
+
+
+func float_text(pos: Vector2, text: String, col: Color = Color.WHITE, size: int = 14) -> void:
+	var ft := FloatText.new()
+	ft.position = pos
+	ft.text = text
+	ft.color = col
+	ft.size = size
+	effects.add_child(ft)
+
+
+func damage_text(pos: Vector2, amount: float, crit: bool, on_friend: bool) -> void:
+	var col := Color(1, 0.35, 0.3) if on_friend else (Color(1, 0.85, 0.3) if crit else Color(1, 1, 1))
+	float_text(pos + Vector2(randf_range(-10, 10), -10), ("%d!" if crit else "%d") % maxf(1, round(amount)), col, 18 if crit else 14)
+
+
+func big_notice(title: String, sub: String) -> void:
+	hud.show_notice(title, sub)
+	if autotest:
+		print("[NOTICE] ", title, " – ", sub)
+
+
+# =====================================================================
+# Automatischer Test (nur mit:  godot --headless -- --autotest)
+# =====================================================================
+var bot_phase := ""
+var bot_t := 0.0
+
+func _check(cond: bool, what: String) -> void:
+	if cond:
+		print("  OK   ", what)
+	else:
+		print("  FAIL ", what)
+		errors.append(what)
+
+
+func _run_autotest() -> void:
+	print("=== Autotest: Kampfregeln ===")
+	await get_tree().physics_frame
+	var w = _spawn_enemy("wolf", 1, player.position + Vector2(40, 0), -1)
+	await get_tree().physics_frame
+	player.facing = Vector2.RIGHT
+	player.blocking = true
+	player.block_since = 0.05
+	var hp0: float = player.hp
+	_check(player.take_hit(w, 10.0, false) == "perfect", "Perfekt-Block wird erkannt")
+	_check(player.hp == hp0, "Perfekt-Block verursacht keinen Schaden")
+	_check(player.riposte_t > 0.0, "Perfekt-Block gibt Konter-Bonus")
+	player.block_since = 1.0
+	_check(player.take_hit(w, 10.0, false) == "block", "Normaler Block")
+	_check(player.hp < hp0 and player.hp > hp0 - 10.0, "Block mindert Schaden")
+	_check(player.take_hit(w, 10.0, true) == "hit", "Wuchtangriff ist nicht blockbar")
+	player.blocking = false
+	player.dodge_t = 0.05
+	_check(player.take_hit(w, 10.0, false) == "dodge", "Ausweichrolle macht kurz unverwundbar")
+	player.dodge_t = -1.0
+	_check(player.skills["parade"]["xp"] > 0.0 or player.skills["parade"]["lvl"] > 1, "Fertigkeit Perfekt-Block steigt durch Nutzung")
+	_check(player.skills["verteidigung"]["xp"] > 0.0 or player.skills["verteidigung"]["lvl"] > 1, "Fertigkeit Verteidigung steigt durch Treffer")
+	var xp0: float = player.xp
+	var lvl0: int = player.level
+	var guard := 0
+	while is_instance_valid(w) and guard < 30:
+		player.facing = (w.position - player.position).normalized()
+		player._do_hit()
+		guard += 1
+		await get_tree().physics_frame
+	_check(not is_instance_valid(w), "Wolf stirbt durch Schwerthiebe (%d Schläge)" % guard)
+	_check(player.xp > xp0 or player.level > lvl0, "Held bekommt Erfahrung")
+	_check(player.skills["schwert"]["xp"] > 0.0 or player.skills["schwert"]["lvl"] > 1, "Fertigkeit Einhandschwert steigt")
+	player.hp = player.max_hp
+	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
+	player.position = Vector2(1250, world.road_y(1250))
+	bot_phase = "fight"
+	bot_t = 0.0
+	await get_tree().create_timer(90.0, true, true).timeout
+	print("=== Autotest: 20 s beim Drachen ===")
+	player.level = 22
+	player.max_hp = 450.0
+	player.hp = 450.0
+	player.position = world.dragon_pos + Vector2(-380, 0)
+	var st0: Dictionary = style.duplicate()
+	await get_tree().create_timer(20.0, true, true).timeout
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.legendary:
+			print("Drache: LP %d / %d, Zustand %d, Ziel Spieler: %s" % [e.hp, e.max_hp, e.state, str(e.target == player)])
+	print("Spieler LP %d / %d, Stil-Änderung beim Drachen: %s -> %s" % [player.hp, player.max_hp, st0, style])
+	print("=== Rettung testen ===")
+	player.bot = {}
+	bot_phase = ""
+	player._apply_damage(99999.0)
+	_check(player.downed, "Held wird bei 0 LP ausgeschaltet")
+	await get_tree().create_timer(3.0, true, true).timeout
+	_check(not player.downed and player.position.distance_to(world.camp_pos) < 100.0, "Rettung bringt Held ins Dorf")
+	_check(player.exhausted_t > 0.0, "Erschöpfung nach Rettung")
+	print("=== Wegsteine und Reisen ===")
+	var enemies_before: int = get_tree().get_nodes_in_group("enemies").size()
+	var ws = world.waystone_by_id("horst")
+	ws.active = false
+	_check(near_waystone() == null or near_waystone() != ws, "Inaktiver Wegstein zählt nicht als Reiseziel")
+	player.position = ws.position + Vector2(20, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(ws.active, "Wegstein wird durch Berühren aktiviert")
+	_clear_enemies_near(player.position, 900.0)
+	await get_tree().physics_frame
+	travel_cd = 0.0
+	_check(travel_to("dorf"), "Reise zum Dorf klappt")
+	_check(player.position.distance_to(world.waystone_by_id("dorf").position) < 100.0, "Held steht nach der Reise am Dorf-Wegstein")
+	_check(travel_block_reason() != "", "Abklingzeit verhindert sofortiges Weiterreisen")
+	print("=== Speichern und Laden ===")
+	var tp := "user://autotest_save.json"
+	var lv: int = player.level
+	var sw: int = player.skills["schwert"]["lvl"]
+	var holz: int = village["holz"]
+	_check(Save.write(self, tp), "Spielstand wird geschrieben")
+	player.level = 99
+	player.skills["schwert"]["lvl"] = 1
+	village["holz"] = 0
+	world.waystone_by_id("horst").active = false
+	_check(Save.read(self, tp), "Spielstand wird gelesen")
+	_check(player.level == lv and player.skills["schwert"]["lvl"] == sw and village["holz"] == holz, "Stufe, Fertigkeit und Dorf korrekt geladen")
+	_check(world.waystone_by_id("horst").active, "Aktivierte Wegsteine werden geladen")
+	Save.delete(tp)
+	print("=== Ergebnis ===")
+	print("Spielerstufe: ", player.level, "  Tode: ", player.deaths, "  Kills gesamt: ", kills)
+	for id in Data.SKILL_ORDER:
+		print("  ", Data.SKILLS[id]["name"], ": ", player.skills[id]["lvl"])
+	print("Stil: ", style, "  Anpassung: ", adapt_unblock, " / ", adapt_feint)
+	print("Dorf: ", village)
+	for n in get_tree().get_nodes_in_group("npcs"):
+		print("  NPC ", n.npc_name, " Lv ", n.level, " Beruf ", n.prof_lvl, " Kills ", n.kills, " Zustand ", n.state)
+	print("Monster pro Zone: ", zone_counts, "  Monster gesamt: ", get_tree().get_nodes_in_group("enemies").size())
+	_check(village["holz"] > 0 and village["nahrung"] > 0, "Dorfbewohner sammeln Holz und Nahrung")
+	_check(kills > 3, "Bot konnte Monster besiegen")
+	_check(enemies_before > 60, "Welt bleibt voller Monster (%d)" % enemies_before)
+	print("FEHLER: ", errors.size())
+	get_tree().quit(1 if errors.size() > 0 else 0)
+
+
+# Sehr einfacher Test-Spieler: läuft zum nächsten Monster, haut zu,
+# blockt bei gelben Angriffen im goldenen Moment und weicht roten aus.
+func _bot_step() -> void:
+	if bot_phase == "" or player.downed:
+		return
+	var b: Dictionary = player.bot
+	b["move"] = Vector2.ZERO
+	var threat = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.target == player and e.state == e.S.WINDUP and e.attack_kind != "shot":
+			var rem: float = e.cur_windup - e.state_t
+			if threat == null or rem < threat.cur_windup - threat.state_t:
+				threat = e
+	if threat != null:
+		var rem: float = threat.cur_windup - threat.state_t
+		if threat.unblockable:
+			if rem < 0.2 and player.dodge_t < 0.0:
+				b["move"] = (player.position - threat.position).normalized().orthogonal()
+				b["dodge"] = true
+			b["block_held"] = false
+			return
+		if rem < player.perfect_window() * 0.8:
+			b["block_held"] = true
+		else:
+			b["block_held"] = false
+		return
+	b["block_held"] = false
+	if player.hp < player.max_hp * 0.3:
+		b["move"] = (world.camp_pos - player.position).normalized()
+		return
+	var tgt = nearest_enemy(player.position, 900.0)
+	if tgt == null:
+		b["move"] = Vector2.RIGHT
+		return
+	var to: Vector2 = tgt.position - player.position
+	if to.length() > 40.0 + tgt.radius:
+		b["move"] = to.normalized()
+	else:
+		b["attack"] = true
+
+
+# Bildschirmfotos für die Kontrolle (nur mit:  godot -- --shots)
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % name)
+	print("shot ", name)
+
+
+func _run_shots() -> void:
+	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir() + "/shots")
+	view3d.time_of_day = 0.45
+	await get_tree().create_timer(1.5).timeout
+	await _shot("1_start_hilfe")
+	hud.help_open = false
+	await get_tree().create_timer(4.0).timeout
+	await _shot("2_dorf")
+	view3d.time_of_day = 0.75
+	await get_tree().create_timer(1.0).timeout
+	await _shot("2b_dorf_abend")
+	view3d.time_of_day = 0.92
+	await get_tree().create_timer(1.0).timeout
+	await _shot("2c_dorf_nacht")
+	view3d.time_of_day = 0.45
+	autotest = true
+	bot_phase = "fight"
+	player.position = Vector2(1300, world.road_y(1300))
+	await get_tree().create_timer(5.0).timeout
+	await _shot("3_waldrand_kampf")
+	await get_tree().create_timer(3.0).timeout
+	await _shot("4_waldrand_kampf2")
+	player.position = Vector2(3000, world.road_y(3000))
+	await get_tree().create_timer(4.0).timeout
+	await _shot("5_dunkelwald")
+	player.level = 22
+	player.max_hp = 450.0
+	player.hp = 450.0
+	player.position = world.dragon_pos + Vector2(-330, 0)
+	await get_tree().create_timer(2.5).timeout
+	await _shot("6_drache")
+	await get_tree().create_timer(1.2).timeout
+	await _shot("7_drache2")
+	hud.status_open = true
+	get_tree().paused = true
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("8_status")
+	hud.status_open = false
+	get_tree().paused = false
+	autotest = false
+	bot_phase = ""
+	world.activate_waystone("waldrand", false)
+	world.activate_waystone("dunkelwald", false)
+	_clear_enemies_near(world.waystone_by_id("dunkelwald").position, 900.0)
+	player.position = world.waystone_by_id("dunkelwald").position + Vector2(30, 40)
+	await get_tree().create_timer(1.0).timeout
+	await _shot("9_wegstein")
+	hud._open_map()
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("10_karte")
+	get_tree().quit()
