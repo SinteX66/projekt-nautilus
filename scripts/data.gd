@@ -15,28 +15,28 @@ const PLAYER := {"name": "Wanderer", "sprite": ["hero", 4, 1.0], "hp": 120.0, "s
 # sprite: [Bild in assets/, Anzahl Einzelbilder, Größe]
 # hp/dmg sind Werte auf Stufe 1, sie wachsen mit der Stufe.
 const ENEMIES := {
-	"wolf": {"sprite": ["wolf", 2, 1.0], "name": "Grauwolf", "shape": "wolf", "hp": 38.0, "dmg": 7.0, "speed": 150.0, "radius": 13.0,
+	"wolf": {"gold": [0, 3], "loot": [["wolfsfell", 0.45], ["heiltrank", 0.06], ["dolch", 0.03], ["kappe", 0.03]], "sprite": ["wolf", 2, 1.0], "name": "Grauwolf", "shape": "wolf", "hp": 38.0, "dmg": 7.0, "speed": 150.0, "radius": 13.0,
 		"color": Color(0.56, 0.56, 0.6), "xp": 14.0, "range": 34.0, "windup": 0.6, "recover": 0.65,
 		"behavior": "pack", "unblock": 0.0, "aggro": 260.0},
-	"schattenwolf": {"sprite": ["wolf_dark", 2, 1.05], "name": "Schattenwolf", "shape": "wolf", "hp": 52.0, "dmg": 10.0, "speed": 165.0, "radius": 14.0,
+	"schattenwolf": {"gold": [1, 5], "loot": [["schattenfell", 0.45], ["heiltrank", 0.08], ["dolch", 0.04], ["ring", 0.02]], "sprite": ["wolf_dark", 2, 1.05], "name": "Schattenwolf", "shape": "wolf", "hp": 52.0, "dmg": 10.0, "speed": 165.0, "radius": 14.0,
 		"color": Color(0.28, 0.22, 0.38), "xp": 18.0, "range": 36.0, "windup": 0.55, "recover": 0.6,
 		"behavior": "pack", "unblock": 0.12, "aggro": 300.0},
-	"goblin": {"sprite": ["goblin", 2, 1.0], "name": "Goblin", "shape": "goblin", "hp": 48.0, "dmg": 9.0, "speed": 122.0, "radius": 12.0,
+	"goblin": {"gold": [2, 8], "loot": [["goblinohr", 0.5], ["heiltrank", 0.1], ["axt", 0.05], ["schwert_eisen", 0.03], ["lederwams", 0.04]], "sprite": ["goblin", 2, 1.0], "name": "Goblin", "shape": "goblin", "hp": 48.0, "dmg": 9.0, "speed": 122.0, "radius": 12.0,
 		"color": Color(0.38, 0.55, 0.25), "xp": 16.0, "range": 32.0, "windup": 0.65, "recover": 0.7,
 		"behavior": "melee", "unblock": 0.1, "aggro": 280.0},
-	"goblin_bogen": {"sprite": ["goblin_archer", 2, 1.0], "name": "Goblin-Bogenschütze", "shape": "archer", "hp": 34.0, "dmg": 10.0, "speed": 118.0, "radius": 12.0,
+	"goblin_bogen": {"gold": [2, 8], "loot": [["goblinohr", 0.5], ["heiltrank", 0.1], ["speer", 0.05], ["kappe", 0.05]], "sprite": ["goblin_archer", 2, 1.0], "name": "Goblin-Bogenschütze", "shape": "archer", "hp": 34.0, "dmg": 10.0, "speed": 118.0, "radius": 12.0,
 		"color": Color(0.45, 0.5, 0.22), "xp": 18.0, "range": 300.0, "windup": 0.85, "recover": 1.0,
 		"behavior": "ranged", "unblock": 0.0, "aggro": 340.0},
-	"ork": {"sprite": ["orc", 2, 0.85], "name": "Ork-Schlächter", "shape": "orc", "hp": 130.0, "dmg": 20.0, "speed": 98.0, "radius": 19.0,
+	"ork": {"gold": [6, 18], "loot": [["orkzahn", 0.6], ["heiltrank", 0.18], ["axt", 0.08], ["zweihaender", 0.06], ["kettenhemd", 0.05], ["helm", 0.05]], "sprite": ["orc", 2, 0.85], "name": "Ork-Schlächter", "shape": "orc", "hp": 130.0, "dmg": 20.0, "speed": 98.0, "radius": 19.0,
 		"color": Color(0.36, 0.45, 0.28), "xp": 40.0, "range": 46.0, "windup": 1.0, "recover": 1.1,
 		"behavior": "brute", "unblock": 0.35, "aggro": 300.0},
-	"skelett": {"sprite": ["skeleton", 2, 1.0], "name": "Knochenschütze", "shape": "skeleton", "hp": 58.0, "dmg": 15.0, "speed": 105.0, "radius": 12.0,
+	"skelett": {"gold": [4, 14], "loot": [["knochen", 0.6], ["heiltrank", 0.12], ["amulett", 0.04], ["schwert_eisen", 0.06], ["seelenstein", 0.03]], "sprite": ["skeleton", 2, 1.0], "name": "Knochenschütze", "shape": "skeleton", "hp": 58.0, "dmg": 15.0, "speed": 105.0, "radius": 12.0,
 		"color": Color(0.82, 0.8, 0.72), "xp": 28.0, "range": 320.0, "windup": 0.8, "recover": 0.9,
 		"behavior": "ranged", "unblock": 0.0, "aggro": 360.0},
-	"wyvern": {"sprite": ["wyvern", 1, 1.0], "name": "Aschenwyvern", "shape": "wyvern", "hp": 240.0, "dmg": 28.0, "speed": 135.0, "radius": 24.0,
+	"wyvern": {"gold": [15, 40], "loot": [["drachenschuppe", 0.5], ["heiltrank", 0.3], ["schwert_runen", 0.05], ["kettenhemd", 0.08]], "sprite": ["wyvern", 1, 1.0], "name": "Aschenwyvern", "shape": "wyvern", "hp": 240.0, "dmg": 28.0, "speed": 135.0, "radius": 24.0,
 		"color": Color(0.45, 0.14, 0.1), "xp": 80.0, "range": 62.0, "windup": 0.95, "recover": 1.0,
 		"behavior": "brute", "unblock": 0.3, "aggro": 360.0},
-	"drache": {"sprite": ["dragon", 1, 1.0], "name": "Vharzul, der Aschendrache", "shape": "dragon", "hp": 900.0, "dmg": 45.0, "speed": 115.0, "radius": 56.0,
+	"drache": {"gold": [300, 500], "loot": [["drachenschuppe", 1.0], ["drachenschuppe", 1.0], ["drachenpanzer", 1.0], ["schwert_runen", 0.6], ["heiltrank", 1.0]], "rarity_bonus": 3, "sprite": ["dragon", 1, 1.0], "name": "Vharzul, der Aschendrache", "shape": "dragon", "hp": 900.0, "dmg": 45.0, "speed": 115.0, "radius": 56.0,
 		"color": Color(0.55, 0.13, 0.08), "xp": 700.0, "range": 110.0, "windup": 1.1, "recover": 1.2,
 		"behavior": "dragon", "unblock": 0.0, "aggro": 460.0, "legendary": true},
 }
@@ -89,9 +89,66 @@ const WAYSTONES := [
 # ---------- Zeit ----------
 const DAY_LENGTHS := [480.0, 960.0, 1920.0]   # 8, 16 oder 32 Minuten pro Tag
 
-const SKILL_ORDER := ["schwert", "block", "parade", "ausweichen", "verteidigung"]
+# ---------- Rassen (Startpaket, alles andere ist erspielbar) ----------
+const RACES := {
+	"mensch": {"name": "Mensch", "sprite": "hero", "desc": "Anpassungsfähig: Fertigkeiten steigen 15 % schneller.",
+		"bonus": {"strength": 1, "vitality": 1, "agility": 1}, "skill_rate": 1.15, "skills": {}, "hp": 0.0, "speed": 0.0},
+	"elf": {"name": "Elf", "sprite": "hero_elf", "desc": "Flink und genau: mehr Geschick, Ausweichen und Dolch starten höher, weniger Leben.",
+		"bonus": {"agility": 4}, "skill_rate": 1.0, "skills": {"ausweichen": 4, "dolch": 3}, "hp": -15.0, "speed": 12.0},
+	"zwerg": {"name": "Zwerg", "sprite": "hero_dwarf", "desc": "Zäh und standfest: mehr Vitalität, Blocken und Axt starten höher, etwas langsamer.",
+		"bonus": {"vitality": 3, "strength": 2}, "skill_rate": 1.0, "skills": {"block": 4, "axt": 3}, "hp": 25.0, "speed": -12.0},
+}
+const RACE_ORDER := ["mensch", "elf", "zwerg"]
+
+# ---------- Gegenstände ----------
+# type: weapon / head / body / trinket / potion / material
+# Waffen: skill = Fertigkeit, die beim Benutzen steigt; speed = Schläge pro Zeit (1 = normal);
+# reach = Reichweite in Pixeln; arc = halbe Breite des Hiebs (Bogenmaß); req = Mindest-Stärke
+const ITEMS := {
+	"schwert_rostig": {"name": "Rostiges Schwert", "type": "weapon", "skill": "schwert", "dmg": 5.0, "speed": 1.0, "reach": 46.0, "arc": 1.2, "crit": 0.0, "value": 2},
+	"schwert_eisen": {"name": "Eisenschwert", "type": "weapon", "skill": "schwert", "dmg": 9.0, "speed": 1.0, "reach": 48.0, "arc": 1.2, "crit": 0.02, "value": 25},
+	"schwert_runen": {"name": "Runenklinge", "type": "weapon", "skill": "schwert", "dmg": 16.0, "speed": 1.05, "reach": 50.0, "arc": 1.25, "crit": 0.05, "value": 220},
+	"axt": {"name": "Handaxt", "type": "weapon", "skill": "axt", "dmg": 11.0, "speed": 0.82, "reach": 44.0, "arc": 1.0, "crit": 0.06, "value": 20, "note": "Wuchtig: mehr Krits, langsamer"},
+	"dolch": {"name": "Dolch", "type": "weapon", "skill": "dolch", "dmg": 4.5, "speed": 1.6, "reach": 36.0, "arc": 0.9, "crit": 0.12, "value": 15, "note": "Sehr schnell, viele Krits, kurze Reichweite"},
+	"speer": {"name": "Jagdspeer", "type": "weapon", "skill": "speer", "dmg": 8.0, "speed": 0.9, "reach": 74.0, "arc": 0.45, "crit": 0.03, "value": 22, "note": "Große Reichweite, schmaler Stoß"},
+	"zweihaender": {"name": "Zweihänder", "type": "weapon", "skill": "zweihand", "dmg": 20.0, "speed": 0.62, "reach": 58.0, "arc": 1.7, "crit": 0.04, "value": 60, "req": 12, "note": "Breiter, schwerer Hieb; braucht Stärke 12"},
+	"kappe": {"name": "Lederkappe", "type": "head", "def": 0.03, "hp": 5.0, "value": 6},
+	"helm": {"name": "Eisenhelm", "type": "head", "def": 0.07, "hp": 12.0, "value": 30},
+	"lederwams": {"name": "Lederwams", "type": "body", "def": 0.06, "hp": 10.0, "value": 12},
+	"kettenhemd": {"name": "Kettenhemd", "type": "body", "def": 0.12, "hp": 20.0, "value": 45, "speed": -6.0},
+	"drachenpanzer": {"name": "Drachenpanzer", "type": "body", "def": 0.22, "hp": 60.0, "value": 600},
+	"ring": {"name": "Ring der Flinkheit", "type": "trinket", "agility": 2, "value": 40},
+	"amulett": {"name": "Blutamulett", "type": "trinket", "strength": 2, "hp": 10.0, "value": 50},
+	"heiltrank": {"name": "Heiltrank", "type": "potion", "heal": 0.4, "value": 8, "stack": true},
+	"wolfsfell": {"name": "Wolfsfell", "type": "material", "value": 3, "stack": true},
+	"schattenfell": {"name": "Schattenfell", "type": "material", "value": 6, "stack": true},
+	"goblinohr": {"name": "Goblinohr", "type": "material", "value": 4, "stack": true},
+	"knochen": {"name": "Alter Knochen", "type": "material", "value": 5, "stack": true},
+	"orkzahn": {"name": "Orkzahn", "type": "material", "value": 9, "stack": true},
+	"drachenschuppe": {"name": "Drachenschuppe", "type": "material", "value": 40, "stack": true},
+	"seelenstein": {"name": "Seelenstein", "type": "material", "value": 60, "stack": true},
+}
+const SLOTS := ["weapon", "head", "body", "trinket"]
+const SLOT_NAMES := {"weapon": "Waffe", "head": "Kopf", "body": "Rüstung", "trinket": "Schmuck"}
+# Seltenheit: Name, Farbe, Werte-Faktor, Grundchance
+const RARITIES := [
+	{"name": "Gewöhnlich", "color": Color(0.92, 0.92, 0.9), "mult": 1.0},     # weiß
+	{"name": "Ungewöhnlich", "color": Color(0.35, 0.9, 0.35), "mult": 1.15},  # grün
+	{"name": "Selten", "color": Color(0.3, 0.55, 1.0), "mult": 1.3},          # blau
+	{"name": "Episch", "color": Color(0.72, 0.4, 1.0), "mult": 1.55},         # lila
+	{"name": "Legendär", "color": Color(1.0, 0.6, 0.15), "mult": 1.9},        # orange
+	{"name": "Mythisch", "color": Color(1.0, 0.22, 0.2), "mult": 2.4},        # rot
+]
+const INVENTORY_SIZE := 30
+
+const SKILL_ORDER := ["schwert", "axt", "dolch", "speer", "zweihand", "block", "parade", "ausweichen", "verteidigung"]
+const WEAPON_SKILLS := ["schwert", "axt", "dolch", "speer", "zweihand"]
 const SKILLS := {
-	"schwert": {"name": "Einhandschwert", "desc": "steigt durch Treffer · mehr Schaden, mehr Krits"},
+	"schwert": {"name": "Einhandschwert", "desc": "steigt durch Treffer mit Schwertern · mehr Schaden, mehr Krits"},
+	"axt": {"name": "Axt", "desc": "steigt durch Treffer mit Äxten · mehr Schaden, mehr Krits"},
+	"dolch": {"name": "Dolch", "desc": "steigt durch Treffer mit Dolchen · mehr Schaden, mehr Krits"},
+	"speer": {"name": "Speer", "desc": "steigt durch Treffer mit Speeren · mehr Schaden, mehr Krits"},
+	"zweihand": {"name": "Zweihandwaffen", "desc": "steigt durch Treffer mit Zweihändern · mehr Schaden, mehr Krits"},
 	"block": {"name": "Blocken", "desc": "steigt durch Blocken · weniger Schaden und Ausdauerkosten"},
 	"parade": {"name": "Perfekt-Block", "desc": "steigt durch Perfekt-Blocks · größeres Zeitfenster"},
 	"ausweichen": {"name": "Ausweichen", "desc": "steigt durch knappes Ausweichen · billiger, länger unverwundbar"},
@@ -130,6 +187,12 @@ static func setup_input() -> void:
 	_joy("dodge", JOY_BUTTON_B)
 	# Fenster und Welt
 	_keys("interact", [KEY_E])
+	_keys("inventory", [KEY_I])
+	_joy("inventory", JOY_BUTTON_Y)   # Y: Inventar (am Wegstein: Reisen)
+	_keys("potion", [KEY_Q])
+	_joy("potion", JOY_BUTTON_RIGHT_STICK)
+	_keys("drop", [KEY_X, KEY_DELETE])
+	_joy("drop", JOY_BUTTON_X)
 	_joy("interact", JOY_BUTTON_Y)
 	_keys("status", [KEY_TAB, KEY_C])
 	_joy("status", JOY_BUTTON_LEFT_SHOULDER)

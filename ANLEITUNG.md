@@ -1,4 +1,4 @@
-# Projekt Nautilus – Prototyp 0.4 · So startest du ihn
+# Projekt Nautilus – Prototyp 0.5 · So startest du ihn
 
 ## 1. Godot herunterladen (einmalig, kostenlos)
 1. Öffne https://godotengine.org/download
@@ -23,7 +23,9 @@
 | Angreifen | Linke Maustaste / J | X / RT |
 | Blocken (halten) | Rechte Maustaste / K | RB / LT |
 | Ausweichrolle | Leertaste / Umschalt | A / B |
-| Wegstein: Reisen | E | Y |
+| Heiltrank trinken | Q | Rechten Stick drücken |
+| Inventar | I | Y |
+| Wegstein: Reisen | E | Y (am Wegstein) |
 | Weltkarte | M | Ansicht-Taste (Back) |
 | Status-Fenster | Tab / C | LB |
 | Menü und Einstellungen | Esc | Start |
@@ -33,6 +35,14 @@
 | Neues Spiel | F9 zweimal | über das Menü |
 
 Ein PlayStation-Controller geht auch: Kreuz = A, Kreis = B, Quadrat = X, Dreieck = Y.
+
+## Beute und Inventar (neu in 0.5)
+- Besiegte Monster lassen Gold, Material, Heiltränke und manchmal Ausrüstung fallen. Läufst du darüber, hebst du es automatisch auf.
+- Seltenheit an der Farbe: weiß Gewöhnlich, grün Ungewöhnlich, blau Selten, lila Episch, orange Legendär, rot Mythisch. Je seltener, desto stärker.
+- I öffnet das Inventar: links deine Ausrüstung (Waffe, Kopf, Rüstung, Schmuck), rechts die Tasche (30 Plätze), daneben die Beschreibung mit Vergleich (grün = besser, rot = schlechter).
+- E/Enter: anlegen, ablegen oder trinken. X/Entf: wegwerfen. Mit der Maus: Doppelklick oder Rechtsklick.
+- Neue Waffen mit eigener Fertigkeit: Axt (wuchtig, langsam), Dolch (sehr schnell, viele Krits), Speer (große Reichweite), Zweihänder (breiter Hieb, braucht Stärke 12). Jede Waffe trainiert ihre eigene Fertigkeit.
+- Q trinkt einen Heiltrank (heilt 40 %).
 
 ## Menü und Einstellungen (neu in 0.4)
 **Esc** (Controller: **Start**) öffnet das Pausenmenü: Weiterspielen, Einstellungen, Steuerung, Speichern, Neues Spiel, Beenden.

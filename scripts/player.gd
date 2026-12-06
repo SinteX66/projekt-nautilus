@@ -11,7 +11,8 @@ var display_name: String = Data.PLAYER["name"]
 var facing := Vector2.RIGHT
 var level := 1
 var xp := 0.0
-var max_hp: float = Data.PLAYER["hp"]
+var base_hp: float = Data.PLAYER["hp"]   # Leben ohne Ausrüstung
+var max_hp: float = base_hp
 var hp: float = max_hp
 var max_st: float = Data.PLAYER["stamina"]
 var st: float = max_st
@@ -19,6 +20,12 @@ var strength: int = Data.PLAYER["strength"]
 var vitality: int = Data.PLAYER["vitality"]
 var agility: int = Data.PLAYER["agility"]
 var skills := {}
+var race := "mensch"
+var gold := 0
+var inventory := []          # Liste von Gegenständen: {"id", "rarity", "count"}
+var equipment := {"weapon": null, "head": null, "body": null, "trinket": null}
+var bonus := {"strength": 0, "vitality": 0, "agility": 0, "hp": 0.0, "def": 0.0, "speed": 0.0}
+var potion_cd := 0.0
 
 var atk_t := -1.0
 var atk_hit_done := false
@@ -52,6 +59,9 @@ func _ready() -> void:
 	add_child(cs)
 	for id in Data.SKILL_ORDER:
 		skills[id] = {"lvl": 1, "xp": 0.0}
+	equipment["weapon"] = {"id": "schwert_rostig", "rarity": 0, "count": 1}
+	add_item("heiltrank", 0, 2, false)
+	recompute()
 	var cam := Camera2D.new()
 	cam.zoom = Vector2(1.35, 1.35)
 	cam.position_smoothing_enabled = true
@@ -77,20 +87,29 @@ func skill_need(lvl: int) -> float:
 func xp_needed() -> float:
 	return floor(100.0 * pow(level, 1.75))
 
+func str_total() -> int:
+	return strength + int(bonus["strength"])
+
+func vit_total() -> int:
+	return vitality + int(bonus["vitality"])
+
+func agi_total() -> int:
+	return agility + int(bonus["agility"])
+
 func move_speed() -> float:
-	return 175.0 + agility * 2.0
+	return 175.0 + agi_total() * 2.0 + float(bonus["speed"]) + float(Data.RACES[race]["speed"])
 
 func attack_power() -> float:
-	return 6.0 + strength * 1.2 + sk("schwert") * 0.8
+	return weapon_stat("dmg") + str_total() * 1.2 + sk(weapon_skill()) * 0.8
 
 func crit_chance() -> float:
-	return 0.05 + sk("schwert") * 0.004
+	return 0.05 + weapon_stat("crit") + sk(weapon_skill()) * 0.004
 
 func block_reduction() -> float:
 	return minf(0.9, 0.55 + sk("block") * 0.012)
 
 func defense_mult() -> float:
-	return 1.0 - minf(0.5, vitality * 0.006 + sk("verteidigung") * 0.01)
+	return 1.0 - minf(0.75, vit_total() * 0.006 + sk("verteidigung") * 0.01 + float(bonus["def"]))
 
 func perfect_window() -> float:
 	return minf(0.35, 0.2 + sk("parade") * 0.006)
@@ -140,6 +159,9 @@ func _physics_process(delta: float) -> void:
 		return
 	since_hurt += delta
 	riposte_t = maxf(0.0, riposte_t - delta)
+	potion_cd = maxf(0.0, potion_cd - delta)
+	if _just("potion"):
+		use_potion()
 	exhausted_t = maxf(0.0, exhausted_t - delta)
 	var mv := _move_input()
 	var lock = main.nearest_enemy(position, 230.0)
@@ -183,11 +205,11 @@ func _physics_process(delta: float) -> void:
 				facing = mv.normalized()
 		if atk_t >= 0.0:
 			atk_t += delta
-			if not atk_hit_done and atk_t >= 0.12:
+			if not atk_hit_done and atk_t >= 0.12 / weapon_speed():
 				atk_hit_done = true
 				_do_hit()
 			velocity = facing * 50.0 if atk_t < 0.15 else Vector2.ZERO
-			if atk_t >= ATTACK_TIME:
+			if atk_t >= ATTACK_TIME / weapon_speed():
 				atk_t = -1.0
 		else:
 			var spd := move_speed() * (0.45 if blocking else 1.0)
@@ -218,10 +240,10 @@ func _do_hit() -> void:
 		if e.hp <= 0.0:
 			continue
 		var to: Vector2 = e.position - position
-		var reach: float = 46.0 + e.radius
+		var reach: float = weapon_stat("reach") + e.radius
 		if to.length() > reach:
 			continue
-		if to.length() > e.radius + 6.0 and facing.dot(to.normalized()) < 0.35:
+		if to.length() > e.radius + 6.0 and facing.dot(to.normalized()) < cos(weapon_stat("arc")):
 			continue
 		var dmg := attack_power() * randf_range(0.88, 1.12)
 		var crit := randf() < crit_chance()
@@ -234,7 +256,7 @@ func _do_hit() -> void:
 		if exhausted_t > 0.0:
 			dmg *= 0.8
 		var g: float = clamp(1.0 + (e.level - level) * 0.15, 0.3, 2.0)
-		gain_skill("schwert", g)
+		gain_skill(weapon_skill(), g)
 		e.take_damage(dmg, self, crit)
 
 
@@ -324,11 +346,12 @@ func gain_xp(amount: float) -> void:
 	while xp >= xp_needed():
 		xp -= xp_needed()
 		level += 1
-		max_hp += 14.0
+		base_hp += 14.0
 		max_st += 5.0
 		strength += 2
 		vitality += 2
 		agility += 1
+		recompute()
 		hp = max_hp
 		st = max_st
 		cap_warned.clear()
@@ -343,7 +366,7 @@ func gain_skill(id: String, amount: float) -> void:
 			cap_warned[id] = true
 			main.log_msg("%s ist an der Grenze (Stufe × 5). Steig eine Stufe auf!" % Data.SKILLS[id]["name"], Color(0.7, 0.7, 0.7))
 		return
-	s["xp"] += amount
+	s["xp"] += amount * float(Data.RACES[race]["skill_rate"])
 	while s["xp"] >= skill_need(s["lvl"]) and s["lvl"] < skill_cap():
 		s["xp"] -= skill_need(s["lvl"])
 		s["lvl"] += 1
@@ -351,6 +374,206 @@ func gain_skill(id: String, amount: float) -> void:
 		main.float_text(position + Vector2(0, -52), "%s +1" % Data.SKILLS[id]["name"], Color(0.95, 0.82, 0.5), 13)
 	if s["lvl"] >= skill_cap():
 		s["xp"] = 0.0
+
+
+# ---------- Gegenstände, Inventar, Ausrüstung ----------
+static func item_data(it) -> Dictionary:
+	return Data.ITEMS.get(it["id"], {})
+
+
+static func rarity_mult(it) -> float:
+	return float(Data.RARITIES[int(it.get("rarity", 0))]["mult"])
+
+
+# Wert eines Gegenstands inklusive Seltenheit (Tempo und Reichweite wachsen nicht mit)
+static func item_stat(it, key: String) -> float:
+	var d := item_data(it)
+	var v: float = float(d.get(key, 0.0))
+	if key in ["dmg", "def", "hp", "crit", "strength", "vitality", "agility"]:
+		v *= rarity_mult(it)
+	return v
+
+
+static func item_name(it) -> String:
+	var d := item_data(it)
+	var n: String = d.get("name", it["id"])
+	var r: int = int(it.get("rarity", 0))
+	if r > 0 and d.get("type", "") in ["weapon", "head", "body", "trinket"]:
+		n = "%s (%s)" % [n, Data.RARITIES[r]["name"]]
+	return n
+
+
+func weapon():
+	return equipment["weapon"]
+
+
+func weapon_skill() -> String:
+	var w = weapon()
+	if w == null:
+		return "schwert"
+	return item_data(w).get("skill", "schwert")
+
+
+func weapon_stat(key: String) -> float:
+	var w = weapon()
+	if w == null:
+		return {"dmg": 2.0, "speed": 1.0, "reach": 40.0, "arc": 1.0, "crit": 0.0}.get(key, 0.0)
+	return item_stat(w, key)
+
+
+func weapon_speed() -> float:
+	return maxf(0.3, weapon_stat("speed"))
+
+
+# Boni aus Ausrüstung neu berechnen
+func recompute() -> void:
+	var b := {"strength": 0, "vitality": 0, "agility": 0, "hp": 0.0, "def": 0.0, "speed": 0.0}
+	for slot in Data.SLOTS:
+		var it = equipment[slot]
+		if it == null:
+			continue
+		b["strength"] += roundi(item_stat(it, "strength"))
+		b["vitality"] += roundi(item_stat(it, "vitality"))
+		b["agility"] += roundi(item_stat(it, "agility"))
+		if slot != "weapon":
+			b["hp"] += item_stat(it, "hp")
+			b["def"] += item_stat(it, "def")
+		b["speed"] += float(item_data(it).get("speed", 0.0)) if slot != "weapon" else 0.0
+	bonus = b
+	var old := max_hp
+	max_hp = maxf(20.0, base_hp + float(b["hp"]) + float(Data.RACES[race]["hp"]))
+	if old > 0.0:
+		hp = clampf(hp * max_hp / old, 1.0, max_hp)
+
+
+# Legt einen Gegenstand ins Inventar. Gibt false zurück, wenn kein Platz ist.
+func add_item(id: String, rarity: int = 0, count: int = 1, announce: bool = true) -> bool:
+	if id == "gold":
+		gold += count
+		if announce:
+			main.float_text(position + Vector2(0, -40), "+%d Gold" % count, Color(1, 0.85, 0.3), 13)
+		return true
+	var d: Dictionary = Data.ITEMS.get(id, {})
+	if d.is_empty():
+		return false
+	if d.get("stack", false):
+		for it in inventory:
+			if it["id"] == id:
+				it["count"] += count
+				if announce:
+					_announce_item({"id": id, "rarity": rarity, "count": count})
+				return true
+	if inventory.size() >= Data.INVENTORY_SIZE:
+		if announce:
+			main.float_text(position + Vector2(0, -40), "Inventar voll!", Color(1, 0.5, 0.4), 13)
+		return false
+	inventory.append({"id": id, "rarity": rarity, "count": count})
+	if announce:
+		_announce_item(inventory[-1])
+	return true
+
+
+func _announce_item(it) -> void:
+	var col: Color = Data.RARITIES[int(it["rarity"])]["color"]
+	var txt := item_name(it) + ("  ×%d" % it["count"] if it["count"] > 1 else "")
+	main.float_text(position + Vector2(0, -40), "+ " + txt, col, 13)
+	if int(it["rarity"]) >= 3:
+		main.log_msg("Beute: %s!" % item_name(it), col)
+	if main.has_method("sfx"):
+		main.sfx("pickup" if int(it["rarity"]) < 3 else "rare")
+
+
+func can_equip(it) -> String:
+	var d := item_data(it)
+	var req: int = int(d.get("req", 0))
+	if req > str_total():
+		return "Zu schwer: braucht Stärke %d (du hast %d)." % [req, str_total()]
+	return ""
+
+
+# Ausrüsten oder benutzen (Index im Inventar). Gibt eine Meldung zurück.
+func use_inventory(i: int) -> String:
+	if i < 0 or i >= inventory.size():
+		return ""
+	var it: Dictionary = inventory[i]
+	var d := item_data(it)
+	var t: String = d.get("type", "")
+	if t == "potion":
+		return use_potion(i)
+	if not t in Data.SLOTS:
+		return "%s kann man nicht ausrüsten." % d.get("name", "")
+	var why := can_equip(it)
+	if why != "":
+		return why
+	var old = equipment[t]
+	equipment[t] = it
+	inventory.remove_at(i)
+	if old != null:
+		inventory.insert(i, old)
+	recompute()
+	return "%s ausgerüstet." % item_name(it)
+
+
+func unequip(slot: String) -> String:
+	var it = equipment[slot]
+	if it == null:
+		return ""
+	if inventory.size() >= Data.INVENTORY_SIZE:
+		return "Inventar voll."
+	inventory.append(it)
+	equipment[slot] = null
+	recompute()
+	return "%s abgelegt." % item_name(it)
+
+
+func use_potion(i: int = -1) -> String:
+	if potion_cd > 0.0 or downed:
+		return ""
+	if i < 0:
+		for k in inventory.size():
+			if inventory[k]["id"] == "heiltrank":
+				i = k
+				break
+	if i < 0:
+		main.float_text(position + Vector2(0, -40), "Kein Heiltrank!", Color(1, 0.5, 0.4), 13)
+		return "Kein Heiltrank."
+	var it: Dictionary = inventory[i]
+	var heal: float = max_hp * float(item_data(it).get("heal", 0.3))
+	hp = minf(max_hp, hp + heal)
+	potion_cd = 1.0
+	it["count"] -= 1
+	if it["count"] <= 0:
+		inventory.remove_at(i)
+	main.float_text(position + Vector2(0, -40), "+%d LP" % heal, Color(0.4, 1.0, 0.5), 15)
+	if main.has_method("sfx"):
+		main.sfx("potion")
+	return "Heiltrank getrunken."
+
+
+func potion_count() -> int:
+	for it in inventory:
+		if it["id"] == "heiltrank":
+			return int(it["count"])
+	return 0
+
+
+# Rasse beim Erstellen festlegen (Startpaket)
+func apply_race(r: String) -> void:
+	race = r
+	var rd: Dictionary = Data.RACES[r]
+	var b: Dictionary = rd["bonus"]
+	strength += int(b.get("strength", 0))
+	vitality += int(b.get("vitality", 0))
+	agility += int(b.get("agility", 0))
+	var sk_start: Dictionary = rd["skills"]
+	for id in sk_start:
+		skills[id]["lvl"] = int(sk_start[id])
+	recompute()
+	hp = max_hp
+
+
+func sprite_name() -> String:
+	return Data.RACES[race]["sprite"]
 
 
 # ---------- Zeichnen (Platzhalter-Grafik) ----------

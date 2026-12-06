@@ -25,6 +25,7 @@ var fireflies: CPUParticles3D
 var night_lights := []      # Fensterlichter, Laternen: an in der Nacht
 var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D or null, "h": Höhe}
 var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
+var loots := {}             # instance_id -> Sprite3D (Beute am Boden)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
 var tex_cache := {}
 var deco_sprites := []      # Gras und Kleinkram (bei niedriger Qualität aus)
@@ -567,6 +568,7 @@ func _process(delta: float) -> void:
 	apply_light()
 	_sync_bodies()
 	_sync_shots()
+	_sync_loot()
 	_sync_stones()
 	_fade_occluders()
 	_draw_fx()
@@ -623,7 +625,8 @@ func apply_quality(q: int, dof: bool) -> void:
 
 func _look_of(n) -> Array:
 	if n == main.player:
-		return Data.PLAYER["sprite"]
+		var ps: Array = Data.PLAYER["sprite"]
+		return [n.sprite_name(), ps[1], ps[2]]
 	if n.is_in_group("npcs"):
 		return Data.ROLES[n.role]["sprite"]
 	return Data.ENEMIES[n.type_id].get("sprite", ["goblin", 2, 1.0])
@@ -643,6 +646,10 @@ func _sync_bodies() -> void:
 			var g := glow_spr(s, look[0] + "_glow", 6.0)
 			bodies[id] = {"spr": s, "glow": g, "h": s.texture.get_height() * s.pixel_size if s.texture else 1.5, "last": n.position, "walk": 0.0}
 		var b: Dictionary = bodies[id]
+		if n == main.player and b.get("look", "") != n.sprite_name():
+			# Rasse gewechselt (Charaktererstellung): neues Bild
+			b["look"] = n.sprite_name()
+			(b["spr"] as Sprite3D).texture = tex(b["look"])
 		# Weit entfernte Figuren nicht zeichnen (spart Rechenzeit)
 		var far: bool = absf(n.position.x * S - cam_target.x) > 34.0 or absf(n.position.y * S - cam_target.z) > 26.0
 		var sp: Sprite3D = b["spr"]
@@ -742,6 +749,25 @@ func _sync_shots() -> void:
 			shots.erase(id)
 
 
+func _sync_loot() -> void:
+	var seen := {}
+	for l in get_tree().get_nodes_in_group("loot"):
+		var id: int = l.get_instance_id()
+		seen[id] = true
+		if not loots.has(id):
+			var sp := spr(l.icon_name(), to3(l.position), 1, 0.85, false)
+			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			loots[id] = sp
+		var s3: Sprite3D = loots[id]
+		s3.position = to3(l.position, 0.25 + 0.12 * sin(float(l.age) * 4.0))
+		# kurz vor dem Verschwinden blinken
+		s3.visible = float(l.age) < l.LIFETIME - 10.0 or int(float(l.age) * 6.0) % 2 == 0
+	for id in loots.keys():
+		if not seen.has(id):
+			(loots[id] as Sprite3D).queue_free()
+			loots.erase(id)
+
+
 func _sync_stones() -> void:
 	for wsn in main.world.waystones:
 		var st: Dictionary = stones[wsn.id]
@@ -806,12 +832,22 @@ func _draw_fx() -> void:
 			_telegraph(e, p)
 		if e.legendary and e.enraged:
 			fx_ring(e.position, e.radius * 1.6 + sin(t * 10.0) * 4.0, 5.0, Color(1, 0.3, 0.1, 0.5))
-	# Held: Schwerthieb, Schild, Perfekt-Block
+	# Beute: farbiger Ring je nach Seltenheit
+	for l in get_tree().get_nodes_in_group("loot"):
+		var lr: int = l.rarity()
+		if lr >= 1 or l.item["id"] == "gold":
+			var lc: Color = l.color()
+			fx_ring(l.position, 12.0 + sin(t * 3.0) * 2.0, 3.0, Color(lc, 0.7), 0.0, TAU, 0.05)
+			if lr >= 3:
+				fx_circle(l.position, 9.0, Color(lc, 0.25), 0.04)
+	# Held: Waffenhieb, Schild, Perfekt-Block
 	if not p.downed:
 		var fa: float = p.facing.angle()
 		if p.atk_t >= 0.0:
 			var q: float = clampf(p.atk_t / 0.2, 0.0, 1.0)
-			fx_ring(p.position, 40.0, 14.0, Color(1, 1, 1, 0.45 * (1.0 - q * 0.5)), fa - 1.3, fa - 1.3 + 2.6 * q, 0.5)
+			var reach: float = p.weapon_stat("reach")
+			var arc: float = p.weapon_stat("arc")
+			fx_ring(p.position, reach, 14.0, Color(1, 1, 1, 0.45 * (1.0 - q * 0.5)), fa - arc, fa - arc + 2.0 * arc * q, 0.5)
 		if p.blocking:
 			var c := Color(1, 0.85, 0.35, 0.9) if p.block_since <= p.perfect_window() else Color(0.75, 0.8, 0.9, 0.8)
 			fx_ring(p.position, p.RADIUS + 9.0, 6.0, c, fa - 0.95, fa + 0.95, 0.4)

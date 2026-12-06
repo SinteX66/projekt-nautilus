@@ -13,6 +13,8 @@ const Save = preload("res://scripts/save.gd")
 const View3D = preload("res://scripts/view3d.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Menu = preload("res://scripts/menu.gd")
+const Loot = preload("res://scripts/loot.gd")
+const Inventory = preload("res://scripts/inventory.gd")
 
 var world
 var player
@@ -44,6 +46,7 @@ var travel_cd := 0.0
 var new_game_t := 0.0
 var use_save := true
 var view3d
+var inv
 var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 
 
@@ -96,6 +99,9 @@ func _ready() -> void:
 	var menu := Menu.new()
 	menu.main = self
 	layer.add_child(menu)
+	inv = Inventory.new()
+	inv.main = self
+	layer.add_child(inv)
 	Settings.apply(self)
 	if loaded:
 		_clear_enemies_near(player.position, 500.0)
@@ -173,10 +179,52 @@ func on_enemy_killed(e, killer) -> void:
 		killer.kills += 1
 		killer.gain_xp(e.xp_value * 0.6)
 		log_msg("%s hat einen %s erlegt." % [killer.npc_name, e.display_name], Color(0.7, 0.9, 1.0))
+	_drop_loot(e)
 	if e.legendary:
 		big_notice("LEGENDÄR BESIEGT", "Vharzul, der Aschendrache, ist gefallen. Doch Drachen kehren zurück …")
 		log_msg("Vharzul ist gefallen!", Color(1, 0.8, 0.3))
 		dragon_respawn = 240.0
+
+
+# ---------- Beute ----------
+# Seltenheit würfeln: 0 weiß Gewöhnlich, 1 grün Ungewöhnlich, 2 blau Selten,
+# 3 lila Episch, 4 orange Legendär, 5 rot Mythisch.
+# Höhere Monsterstufe und Boss-Bonus machen Seltenes wahrscheinlicher.
+const RARITY_CHANCE := [0.0, 0.25, 0.10, 0.03, 0.005, 0.001]
+
+func roll_rarity(lvl: int, bonus: int) -> int:
+	var luck := 1.0 + lvl * 0.03
+	var r := randf()
+	var rar := 0
+	for i in range(RARITY_CHANCE.size() - 1, 0, -1):
+		if r < float(RARITY_CHANCE[i]) * luck:
+			rar = i
+			break
+	return mini(Data.RARITIES.size() - 1, rar + bonus)
+
+
+func _drop_loot(e) -> void:
+	if not e.hurt_by_player:
+		return   # Nur was du (mit)erlegt hast, lässt Beute fallen
+	var d: Dictionary = Data.ENEMIES[e.type_id]
+	var g: Array = d.get("gold", [0, 0])
+	var amount := roundi(randi_range(int(g[0]), int(g[1])) * (1.0 + e.level * 0.08))
+	if amount > 0:
+		spawn_loot("gold", 0, amount, e.position)
+	var bonus: int = int(d.get("rarity_bonus", 0))
+	for row in d.get("loot", []):
+		if randf() < float(row[1]):
+			var id: String = row[0]
+			var t: String = Data.ITEMS[id].get("type", "")
+			var rar := roll_rarity(e.level, bonus) if t in Data.SLOTS else 0
+			spawn_loot(id, rar, 1, e.position)
+
+
+func spawn_loot(id: String, rarity: int, count: int, pos: Vector2):
+	var l := Loot.new()
+	l.setup(self, id, rarity, count, pos)
+	entities.add_child(l)
+	return l
 
 
 func _physics_process(delta: float) -> void:
@@ -536,6 +584,53 @@ func _run_autotest() -> void:
 	_check(player.xp > xp0 or player.level > lvl0, "Held bekommt Erfahrung")
 	_check(player.skills["schwert"]["xp"] > 0.0 or player.skills["schwert"]["lvl"] > 1, "Fertigkeit Einhandschwert steigt")
 	player.hp = player.max_hp
+	print("=== Beute, Inventar, Ausrüstung ===")
+	var gold0: int = player.gold
+	spawn_loot("gold", 0, 7, player.position + Vector2(10, 0))
+	var axe = spawn_loot("axt", 3, 1, player.position + Vector2(-10, 0))
+	_check(axe.is_in_group("loot"), "Beute liegt am Boden")
+	for i in 40:
+		await get_tree().physics_frame
+	_check(player.gold >= gold0 + 7, "Gold wird automatisch aufgehoben")
+	var axe_i := -1
+	for i in player.inventory.size():
+		if player.inventory[i]["id"] == "axt":
+			axe_i = i
+	_check(axe_i >= 0, "Axt landet im Inventar")
+	var ap0: float = player.attack_power()
+	if axe_i >= 0:
+		player.use_inventory(axe_i)
+	_check(player.weapon_skill() == "axt", "Axt angelegt: Fertigkeit Axt ist aktiv")
+	_check(player.attack_power() > ap0, "Epische Axt macht mehr Schaden als das rostige Schwert")
+	player.add_item("zweihaender", 0, 1, false)
+	var msg2: String = player.use_inventory(player.inventory.size() - 1)
+	_check(msg2.begins_with("Zu schwer"), "Zweihänder braucht genug Stärke")
+	player.add_item("kettenhemd", 2, 1, false)
+	var hpmax0: float = player.max_hp
+	player.use_inventory(player.inventory.size() - 1)
+	_check(player.max_hp > hpmax0 and player.defense_mult() < 1.0, "Rüstung gibt Leben und Schutz")
+	player.hp = 20.0
+	var pots: int = player.potion_count()
+	player.potion_cd = 0.0
+	player.use_potion()
+	_check(player.hp > 20.0 and player.potion_count() == pots - 1, "Heiltrank heilt und wird verbraucht")
+	var drops := 0
+	var boss_d: Dictionary = Data.ENEMIES["drache"]
+	for i in 200:
+		if roll_rarity(25, int(boss_d["rarity_bonus"])) >= 3:
+			drops += 1
+	_check(drops == 200, "Drache lässt mindestens epische Ausrüstung fallen")
+	inv.open_inv()
+	_check(get_tree().paused and inv.open, "Inventar öffnet und pausiert")
+	inv.sel = inv.NSLOT
+	inv._move(1, 0)
+	inv._move(0, 1)
+	_check(inv.sel == inv.NSLOT + 7, "Auswahl im Inventar bewegt sich")
+	inv._move(-1, 0)
+	inv._move(-1, 0)
+	_check(inv.sel < inv.NSLOT, "Links vom Raster geht es zur Ausrüstung")
+	inv.close_inv()
+	_check(not get_tree().paused, "Inventar schließt")
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
 	player.position = Vector2(1250, world.road_y(1250))
 	bot_phase = "fight"
@@ -580,7 +675,13 @@ func _run_autotest() -> void:
 	var lv: int = player.level
 	var sw: int = player.skills["schwert"]["lvl"]
 	var holz: int = village["holz"]
+	var g_save: int = player.gold
+	var inv_n: int = player.inventory.size()
+	var wpn: String = player.weapon()["id"]
 	_check(Save.write(self, tp), "Spielstand wird geschrieben")
+	player.gold = 0
+	player.inventory = []
+	player.equipment["weapon"] = null
 	player.level = 99
 	player.skills["schwert"]["lvl"] = 1
 	village["holz"] = 0
@@ -588,6 +689,7 @@ func _run_autotest() -> void:
 	_check(Save.read(self, tp), "Spielstand wird gelesen")
 	_check(player.level == lv and player.skills["schwert"]["lvl"] == sw and village["holz"] == holz, "Stufe, Fertigkeit und Dorf korrekt geladen")
 	_check(world.waystone_by_id("horst").active, "Aktivierte Wegsteine werden geladen")
+	_check(player.gold == g_save and player.inventory.size() == inv_n and player.weapon() != null and player.weapon()["id"] == wpn, "Gold, Inventar und Waffe werden geladen")
 	Save.delete(tp)
 	print("=== Menü und Einstellungen ===")
 	var menu = get_tree().get_first_node_in_group("pause_menu")
@@ -754,4 +856,29 @@ func _run_shots() -> void:
 	hud.help_open = true
 	await get_tree().create_timer(0.5, true).timeout
 	await _shot("12_steuerung")
+	hud.help_open = false
+	player.position = world.camp_pos + Vector2(200, 120)
+	_clear_enemies_near(player.position, 900.0)
+	var ids := ["schwert_eisen", "axt", "speer", "helm", "ring", "zweihaender"]
+	for i in ids.size():
+		var l = spawn_loot(ids[i], i, 1, player.position + Vector2(-150 + i * 60, -90))
+		l.failed_t = 999.0
+	spawn_loot("gold", 0, 23, player.position + Vector2(40, 60)).failed_t = 999.0
+	await get_tree().create_timer(1.5).timeout
+	await _shot("13_beute")
+	for l in get_tree().get_nodes_in_group("loot"):
+		player.add_item(l.item["id"], l.rarity(), int(l.item["count"]), false)
+		l.queue_free()
+	player.add_item("wolfsfell", 0, 7, false)
+	player.add_item("goblinohr", 0, 3, false)
+	player.use_inventory(1)
+	inv.open_inv()
+	inv.sel = inv.NSLOT + 2
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("14_inventar")
+	inv.close_inv()
+	hud.status_open = true
+	get_tree().paused = true
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("15_status_neu")
 	get_tree().quit()

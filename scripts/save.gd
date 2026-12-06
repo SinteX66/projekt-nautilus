@@ -2,8 +2,10 @@
 # Ort unter Windows: %APPDATA%\Godot\app_userdata\Projekt Nautilus - Prototyp\spielstand.json
 extends RefCounted
 
+const Data = preload("res://scripts/data.gd")
+
 const PATH := "user://spielstand.json"
-const VERSION := 1
+const VERSION := 2
 static var last_time_of_day := 0.3
 
 
@@ -15,6 +17,13 @@ static func _to_v2(a, fallback: Vector2) -> Vector2:
 	if a is Array and a.size() == 2:
 		return Vector2(float(a[0]), float(a[1]))
 	return fallback
+
+
+static func _item(it):
+	if not (it is Dictionary) or not Data.ITEMS.has(str(it.get("id", ""))):
+		return null
+	return {"id": str(it["id"]), "rarity": clampi(int(it.get("rarity", 0)), 0, Data.RARITIES.size() - 1),
+		"count": maxi(1, int(it.get("count", 1)))}
 
 
 static func collect(main) -> Dictionary:
@@ -34,6 +43,8 @@ static func collect(main) -> Dictionary:
 			"pos": _v2(pos), "level": p.level, "xp": p.xp, "max_hp": p.max_hp, "hp": maxf(p.hp, 1.0),
 			"max_st": p.max_st, "strength": p.strength, "vitality": p.vitality, "agility": p.agility,
 			"skills": p.skills, "deaths": p.deaths,
+			"name": p.display_name, "race": p.race, "base_hp": p.base_hp, "gold": p.gold,
+			"inventory": p.inventory, "equipment": p.equipment,
 		},
 		"village": main.village,
 		"npcs": npcs,
@@ -79,7 +90,25 @@ static func read(main, path: String = PATH) -> bool:
 	p.position = _to_v2(pd.get("pos"), p.position)
 	p.level = int(pd.get("level", 1))
 	p.xp = float(pd.get("xp", 0.0))
-	p.max_hp = float(pd.get("max_hp", p.max_hp))
+	p.display_name = str(pd.get("name", p.display_name))
+	p.race = str(pd.get("race", "mensch"))
+	if not Data.RACES.has(p.race):
+		p.race = "mensch"
+	# Alte Spielstände (Version 1) kennen base_hp noch nicht: dann max_hp nehmen.
+	p.base_hp = float(pd.get("base_hp", pd.get("max_hp", p.base_hp)))
+	p.gold = int(pd.get("gold", 0))
+	if pd.has("inventory"):
+		p.inventory = []
+		for it in pd["inventory"]:
+			var item = _item(it)
+			if item != null:
+				p.inventory.append(item)
+	if pd.has("equipment"):
+		var eq: Dictionary = pd["equipment"]
+		for slot in Data.SLOTS:
+			p.equipment[slot] = _item(eq.get(slot))
+	p.max_hp = 0.0
+	p.recompute()
 	p.hp = clampf(float(pd.get("hp", p.max_hp)), 1.0, p.max_hp)
 	p.max_st = float(pd.get("max_st", p.max_st))
 	p.st = p.max_st

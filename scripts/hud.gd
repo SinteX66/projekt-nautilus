@@ -152,6 +152,31 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
 		if n.carrying > 0:
 			_lbl(Vector2(top.x, y - 14), "Holz" if n.role == "holzfaeller" else "Beeren", 10, Color(0.95, 0.8, 0.5))
+	# Beute am Boden: Namen in Seltenheitsfarbe
+	# (Namen schieben sich übereinander, statt sich zu überdecken)
+	var placed := []
+	for l in get_tree().get_nodes_in_group("loot"):
+		var ld: float = l.position.distance_to(p.position)
+		if ld > 520.0 or (ld > 220.0 and l.rarity() == 0):
+			continue
+		var lp: Vector2 = v.to_screen(l.position, 0.75)
+		if not _on_screen(lp, vs):
+			continue
+		var sz: int = 12 if l.rarity() < 3 else 14
+		var txt: String = l.label()
+		var w: float = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x + 8.0
+		var rr := Rect2(lp.x - w / 2.0, lp.y - sz, w, sz + 3)
+		var tries := 0
+		var moved := true
+		while moved and tries < 12:
+			moved = false
+			for q in placed:
+				if (q as Rect2).intersects(rr):
+					rr.position.y = (q as Rect2).position.y - rr.size.y - 1.0
+					moved = true
+			tries += 1
+		placed.append(rr)
+		_lbl(Vector2(lp.x, rr.end.y - 3), txt, sz, l.color())
 	if p.stagger_t > 0.0:
 		var pt: Vector2 = v.to_screen(p.position, v.head_height(p) + 0.2)
 		_lbl(pt, "benommen", 12, Color(1, 1, 0.6))
@@ -367,7 +392,7 @@ func _draw() -> void:
 	_draw_player_panel(p)
 	_draw_village(vs)
 	_draw_log(vs)
-	_to(Vector2(vs.x - 620, vs.y - 14), "Esc: Menü   ·   M: Karte   ·   Tab: Status   ·   F1: Steuerung", 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 605)
+	_to(Vector2(vs.x - 720, vs.y - 14), "Esc: Menü   ·   I: Inventar   ·   M: Karte   ·   Tab: Status   ·   F1: Steuerung", 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 705)
 	if main.saved_flash > 0.0:
 		_to(Vector2(vs.x - 220, vs.y - 34), "Gespeichert", 13, Color(GOLD, clamp(main.saved_flash, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 205)
 	var ws = main.near_waystone()
@@ -394,7 +419,7 @@ func _draw() -> void:
 
 
 func _draw_player_panel(p) -> void:
-	_panel(Rect2(14, 14, 340, 132))
+	_panel(Rect2(14, 14, 340, 152))
 	_t(Vector2(28, 40), p.display_name, 17, TXT)
 	_t(Vector2(28, 40), "Stufe %d" % p.level, 15, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 312)
 	_bar(Rect2(28, 50, 312, 16), p.hp / p.max_hp, Color(0.6, 0.13, 0.12), "LP  %d / %d" % [ceil(p.hp), p.max_hp])
@@ -419,6 +444,9 @@ func _draw_player_panel(p) -> void:
 	if main.view3d != null:
 		clock = "   ·   %s Uhr%s" % [main.view3d.clock_text(), "  (Nacht)" if main.view3d.is_night() else ""]
 	_t(Vector2(28, 134), main.zone_name() + clock, 12, DIM)
+	var pc: int = p.potion_count()
+	_t(Vector2(28, 154), "Heiltränke: %d  (Q)" % pc, 12, Color(0.55, 0.95, 0.6) if pc > 0 else DIM)
+	_t(Vector2(28, 154), "%d Gold" % p.gold, 12, Color(1, 0.85, 0.3), HORIZONTAL_ALIGNMENT_RIGHT, 312)
 
 
 func _draw_village(vs: Vector2) -> void:
@@ -455,7 +483,7 @@ func _draw_log(vs: Vector2) -> void:
 
 
 func _draw_help(vs: Vector2) -> void:
-	var r := Rect2(vs.x / 2 - 360, vs.y / 2 - 240, 720, 480)
+	var r := Rect2(vs.x / 2 - 360, vs.y / 2 - 275, 720, 550)
 	_panel(r)
 	_t(r.position + Vector2(0, 36), "S T E U E R U N G", 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	_line(r.position.y + 50, r.position.x + 40, r.end.x - 40)
@@ -472,7 +500,9 @@ func _draw_help(vs: Vector2) -> void:
 		["Angreifen", "Linke Maustaste / J", "X / RT"],
 		["Blocken (halten)", "Rechte Maustaste / K", "RB / LT"],
 		["Ausweichrolle", "Leertaste / Umschalt", "A / B"],
-		["Wegstein: Reisen", "E", "Y"],
+		["Heiltrank trinken", "Q", "Rechten Stick drücken"],
+		["Inventar", "I", "Y"],
+		["Wegstein: Reisen", "E", "Y (am Wegstein)"],
 		["Weltkarte", "M", "Ansicht-Taste (Back)"],
 		["Status-Fenster", "Tab / C", "LB"],
 		["Menü und Einstellungen", "Esc", "Start"],
@@ -501,7 +531,7 @@ func _draw_help(vs: Vector2) -> void:
 
 func _draw_status(vs: Vector2, p) -> void:
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.55))
-	var r := Rect2(vs.x / 2 - 430, vs.y / 2 - 300, 860, 600)
+	var r := Rect2(vs.x / 2 - 430, vs.y / 2 - 320, 860, 640)
 	_panel(r)
 	var x0 := r.position.x
 	var y0 := r.position.y
@@ -513,7 +543,9 @@ func _draw_status(vs: Vector2, p) -> void:
 	var info := [
 		["Name", p.display_name],
 		["Herkunft", "Wiedergeborener"],
-		["Rasse", "Mensch (Startpaket)"],
+		["Rasse", Data.RACES[p.race]["name"]],
+		["Waffe", p.item_name(p.weapon()) if p.weapon() != null else "Fäuste"],
+		["Gold", str(p.gold)],
 		["Stufe", str(p.level)],
 		["Erfahrung", "%d / %d" % [p.xp, p.xp_needed()]],
 		["Lebenspunkte", "%d / %d" % [ceil(p.hp), p.max_hp]],
@@ -529,9 +561,10 @@ func _draw_status(vs: Vector2, p) -> void:
 	_t(Vector2(lx, y), "ATTRIBUTE", 13, GOLD)
 	_line(y + 6, lx, lx + 340)
 	y += 26.0
-	for row in [["Stärke", p.strength], ["Vitalität", p.vitality], ["Geschick", p.agility]]:
+	for row in [["Stärke", p.strength, p.str_total()], ["Vitalität", p.vitality, p.vit_total()], ["Geschick", p.agility, p.agi_total()]]:
 		_t(Vector2(lx, y), row[0], 14, DIM)
-		_t(Vector2(lx + 150, y), str(row[1]), 14, TXT)
+		var extra: int = int(row[2]) - int(row[1])
+		_t(Vector2(lx + 150, y), str(row[2]) + ("   (+%d Ausrüstung)" % extra if extra > 0 else ""), 14, TXT)
 		y += 22.0
 	y += 10.0
 	_t(Vector2(lx, y), "KAMPFWERTE", 13, GOLD)
@@ -555,15 +588,15 @@ func _draw_status(vs: Vector2, p) -> void:
 	_t(Vector2(rx, y), "FERTIGKEITEN", 13, GOLD)
 	_t(Vector2(rx, y), "Grenze: Stufe × 5 = %d" % p.skill_cap(), 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, 366)
 	_line(y + 6, rx, rx + 366)
-	y += 30.0
+	y += 28.0
 	for id in Data.SKILL_ORDER:
 		var s: Dictionary = p.skills[id]
-		_t(Vector2(rx, y), Data.SKILLS[id]["name"], 15, TXT)
-		_t(Vector2(rx, y), "%d / %d" % [s["lvl"], p.skill_cap()], 15, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 366)
+		var active: bool = id == p.weapon_skill()
+		_t(Vector2(rx, y), Data.SKILLS[id]["name"] + ("   (aktive Waffe)" if active else ""), 14, GOLD if active else TXT)
+		_t(Vector2(rx, y), "%d / %d" % [s["lvl"], p.skill_cap()], 14, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 366)
 		var frac: float = 1.0 if s["lvl"] >= p.skill_cap() else s["xp"] / p.skill_need(s["lvl"])
-		_bar(Rect2(rx, y + 6, 366, 5), frac, Color(0.7, 0.58, 0.32))
-		_t(Vector2(rx, y + 26), Data.SKILLS[id]["desc"], 11, DIM)
-		y += 46.0
+		_bar(Rect2(rx, y + 6, 366, 4), frac, Color(0.7, 0.58, 0.32))
+		y += 30.0
 	y += 4.0
 	_t(Vector2(rx, y), "PASSIV", 13, GOLD)
 	_line(y + 6, rx, rx + 366)
