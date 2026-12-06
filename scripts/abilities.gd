@@ -27,6 +27,11 @@ var study_t := 0.0
 var marks := []        # Todesmarken: [Gegner, Restzeit, gesammelter Schaden]
 var runes := []        # Runenfallen: [Position, Restzeit]
 var storm := []        # Runensturm: [Position, Verzögerung]
+var kraft_t := 0.0     # Krafttrank
+var sharp_t := 0.0     # Schärfen
+var regen_t := 0.0     # Kräuter kauen
+var regen_rate := 0.0
+var clouds := []       # Giftwolken: [Position, Restzeit, Takt]
 
 
 func _init(player) -> void:
@@ -36,13 +41,15 @@ func _init(player) -> void:
 static func info(id: String) -> Dictionary:
 	if Data.ABILITIES.has(id):
 		return Data.ABILITIES[id]
+	if Data.PROF_ABILITIES.has(id):
+		return Data.PROF_ABILITIES[id]
 	return Data.PATH_ABILITIES.get(id, {})
 
 
 # Die 8 Plätze: Fähigkeits-ID oder "" (leer)
 func slots() -> Array:
 	var w: Array = Data.WEAPON_ABILITIES.get(p.weapon_skill(), ["", ""])
-	var out := [w[0], w[1], Data.RACE_ABILITY.get(p.race, ""), ""]
+	var out := [w[0], w[1], Data.RACE_ABILITY.get(p.race, ""), p.prof_ability()]
 	out.append_array(p.path_slots)
 	return out
 
@@ -53,6 +60,8 @@ func unlocked(id: String) -> bool:
 	var a := info(id)
 	if a.has("path"):
 		return p.path_rank(a["path"]) >= int(a["rank"])
+	if a.has("prof"):
+		return p.prof_level(a["prof"]) >= int(a["lvl"])
 	if int(a["req"]) <= 0:
 		return true
 	return p.sk(p.weapon_skill()) >= int(a["req"])
@@ -85,7 +94,7 @@ func use(slot: int) -> String:
 	var id: String = slots()[slot]
 	if id == "":
 		if slot == 3:
-			return "Platz 4 ist für Berufe (kommt später)."
+			return "Platz 4: Berufs-Fähigkeit ab Berufsstufe 5 (Kräuterkunde, Alchemie, Schmiedekunst)."
 		if slot >= 4:
 			return "Platz %d ist frei. Belege ihn im Pfade-Fenster (P)." % (slot + 1)
 		return "Keine Fähigkeit."
@@ -124,7 +133,18 @@ func _dmg(mult: float) -> float:
 
 # Angriffskraft-Faktor (Blutrausch)
 func power_mult() -> float:
-	return 1.4 if rage_t > 0.0 else 1.0
+	var m := 1.0
+	if rage_t > 0.0:
+		m *= 1.4
+	if kraft_t > 0.0:
+		m *= 1.25
+	if sharp_t > 0.0:
+		m *= 1.2
+	return m
+
+
+func crit_bonus() -> float:
+	return 0.1 if sharp_t > 0.0 else 0.0
 
 
 # Wird aufgerufen, wenn der Held einem Gegner Schaden zufügt
@@ -353,6 +373,24 @@ func absorb(d: float) -> float:
 
 # ---------- Pfade: laufende Effekte ----------
 func _tick_paths(delta: float) -> void:
+	kraft_t = maxf(0.0, kraft_t - delta)
+	sharp_t = maxf(0.0, sharp_t - delta)
+	if regen_t > 0.0:
+		regen_t -= delta
+		p.hp = minf(p.max_hp, p.hp + regen_rate * delta)
+	for i in range(clouds.size() - 1, -1, -1):
+		var cl: Array = clouds[i]
+		cl[1] = float(cl[1]) - delta
+		cl[2] = float(cl[2]) - delta
+		if float(cl[2]) <= 0.0:
+			cl[2] = 1.0
+			for e in p.main.enemies_near(cl[0], 120.0):
+				if e.hp > 0.0 and e.position.distance_to(cl[0]) < 80.0 + e.radius:
+					e.add_dot(p.attack_power() * 0.35, 4.0, p)
+					if e.target == null:
+						e.aggro(p, false)
+		if float(cl[1]) <= 0.0:
+			clouds.remove_at(i)
 	rage_t = maxf(0.0, rage_t - delta)
 	leech_t = maxf(0.0, leech_t - delta)
 	shield_t = maxf(0.0, shield_t - delta)
@@ -396,6 +434,30 @@ func _tick_paths(delta: float) -> void:
 			_hit_circle(st[0], 60.0, Data.PATH_ABILITIES["runensturm"]["mult"], 0.0)
 			_fx("circle", st[0], st[0], 60.0)
 			storm.remove_at(i)
+
+
+# ---------- Berufs-Fähigkeiten ----------
+func _do_kraeuterkauen() -> bool:
+	if p.count_item("heilkraut") < 1:
+		p.main.float_text(p.position + Vector2(0, -40), "Kein Heilkraut dabei", Color(0.8, 0.8, 0.8))
+		return false
+	p.remove_items({"heilkraut": 1})
+	regen_t = 6.0
+	regen_rate = p.max_hp * 0.3 / 6.0
+	return true
+
+
+func _do_giftflasche() -> bool:
+	var e = p.main.nearest_enemy(p.position, 320.0)
+	var at: Vector2 = e.position if e != null else p.position + p.facing * 140.0
+	clouds.append([at, 5.0, 0.0])
+	_fx("circle", at, at, 80.0)
+	return true
+
+
+func _do_schaerfen() -> bool:
+	sharp_t = 30.0
+	return true
 
 
 # ---------- Pfad-Fähigkeiten ----------

@@ -55,6 +55,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 		_open_map()
 		get_viewport().set_input_as_handled()
 		return
+	if ev.is_action_pressed("interact") and not status_open:
+		var it: Array = main.interact_target()
+		if it.size() > 0:
+			if it[0] == "station":
+				main.crafting.open_station(it[1])
+			else:
+				main.gather(int(it[1]))
+			get_viewport().set_input_as_handled()
+			return
 	if ev.is_action_pressed("toggle_view"):
 		main.set_hd(not main.hd)
 		main.log_msg("Ansicht: %s" % ("HD-2D" if main.hd else "alte Draufsicht"), DIM)
@@ -408,8 +417,22 @@ func _draw() -> void:
 	if main.saved_flash > 0.0:
 		_to(Vector2(vs.x - 220, vs.y - 34), "Gespeichert", 13, Color(GOLD, clamp(main.saved_flash, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_RIGHT, 205)
 	var ws = main.near_waystone()
+	var prompt_y := vs.y - (210.0 if not p.paths.is_empty() else 150.0)
 	if ws != null and not map_open and not status_open and not p.downed:
-		_to(Vector2(0, vs.y - 150), "E  –  %s: Reisen / Karte" % ws.stone_name, 16, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		_to(Vector2(0, prompt_y), "E  –  %s: Reisen / Karte" % ws.stone_name, 16, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+	elif not map_open and not status_open:
+		var it: Array = main.interact_target()
+		if it.size() > 0:
+			var label := ""
+			if it[0] == "station":
+				label = "E  –  Alchemietisch: Tränke brauen" if it[1] == "alchemie" else "E  –  Amboss: Schmieden"
+			else:
+				var hid: String = main.world.herbs[int(it[1])][1]
+				var need: int = int(Data.HERB_NEED.get(hid, 1))
+				label = "E  –  %s sammeln" % Data.ITEMS[hid]["name"]
+				if p.prof_level("kraeuterkunde") < need:
+					label += "  (braucht Kräuterkunde %d)" % need
+			_to(Vector2(0, prompt_y), label, 16, Color(0.7, 1.0, 0.75), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
 	if zone_t > 0.0:
 		var a: float = clamp(zone_t, 0.0, 1.0)
 		_to(Vector2(0, 110), "—  %s  —" % zone_title.to_upper(), 30, Color(GOLD, a), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
@@ -671,6 +694,11 @@ func _draw_status(vs: Vector2, p) -> void:
 		if p.path_rank(pid) > 0:
 			pl.append("%s %d" % [Data.PATHS[pid]["name"], p.path_rank(pid)])
 	_t(Vector2(rx, y), "  ·  ".join(pl) if pl.size() > 0 else "Noch keiner betreten. Taste P zeigt, wie.", 12, TXT if pl.size() > 0 else DIM)
+	y += 20.0
+	var bl := []
+	for pid in Data.PROF_ORDER:
+		bl.append("%s %d" % [Data.PROFESSIONS[pid]["name"], p.prof_level(pid)])
+	_t(Vector2(rx, y), "Berufe: " + "  ·  ".join(bl), 12, TXT)
 	y += 22.0
 	_t(Vector2(rx, y), "PASSIV", 13, GOLD)
 	_line(y + 6, rx, rx + 366)

@@ -47,6 +47,7 @@ static func collect(main) -> Dictionary:
 			"name": p.display_name, "race": p.race, "look": p.look, "base_hp": p.base_hp, "gold": p.gold,
 			"inventory": p.inventory, "equipment": p.equipment,
 			"paths": p.paths, "deeds": p.deeds, "path_slots": p.path_slots,
+			"profs": p.profs, "prof_slot": p.prof_slot,
 		},
 		"village": main.village,
 		"npcs": npcs,
@@ -133,6 +134,11 @@ static func read(main, path: String = PATH) -> bool:
 		p.path_slots[i] = sid if Data.PATH_ABILITIES.has(sid) else ""
 	for id in p.paths.keys():
 		p.add_deed(id, 0)   # Ränge nachrechnen
+	var pf: Dictionary = pd.get("profs", {})
+	for id in pf:
+		if Data.PROFESSIONS.has(id):
+			p.profs[id] = {"lvl": int(pf[id].get("lvl", 1)), "xp": float(pf[id].get("xp", 0.0))}
+	p.prof_slot = str(pd.get("prof_slot", ""))
 	p.max_hp = 0.0
 	p.recompute()
 	p.hp = clampf(float(pd.get("hp", p.max_hp)), 1.0, p.max_hp)

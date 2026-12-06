@@ -19,6 +19,7 @@ const Creation = preload("res://scripts/creation.gd")
 const Pfade = preload("res://scripts/pfade.gd")
 const Abilities = preload("res://scripts/abilities.gd")
 const Sfx = preload("res://scripts/sfx.gd")
+const Craft = preload("res://scripts/craft.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
 
 var world
@@ -55,6 +56,7 @@ var inv
 var creation
 var pfade
 var sound
+var crafting
 var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 
 
@@ -68,6 +70,7 @@ func _ready() -> void:
 	world = World.new()
 	add_child(world)
 	world.build()
+	world.place_herbs()
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
 	add_child(entities)
@@ -112,6 +115,9 @@ func _ready() -> void:
 	inv = Inventory.new()
 	inv.main = self
 	layer.add_child(inv)
+	crafting = Craft.new()
+	crafting.main = self
+	layer.add_child(crafting)
 	pfade = Pfade.new()
 	pfade.main = self
 	layer.add_child(pfade)
@@ -207,6 +213,95 @@ func on_enemy_killed(e, killer) -> void:
 		dragon_respawn = 240.0
 
 
+# ---------- Sammeln und Handwerk ----------
+# Was man mit E gerade erreichen kann: ["station", id] / ["herb", Index] / [] (nichts)
+func interact_target() -> Array:
+	if player.downed:
+		return []
+	for id in world.stations:
+		if player.position.distance_to(world.stations[id]) < 70.0:
+			return ["station", id]
+	var best := -1
+	var bd := 45.0
+	for i in world.herbs.size():
+		var h: Array = world.herbs[i]
+		if float(h[2]) > 0.0:
+			continue
+		var dd: float = player.position.distance_to(h[0])
+		if dd < bd:
+			bd = dd
+			best = i
+	if best >= 0:
+		return ["herb", best]
+	return []
+
+
+func gather(i: int) -> void:
+	var h: Array = world.herbs[i]
+	var id: String = h[1]
+	var need: int = int(Data.HERB_NEED.get(id, 1))
+	var lvl: int = player.prof_level("kraeuterkunde")
+	var iname: String = Data.ITEMS[id]["name"]
+	if lvl < need:
+		float_text(player.position + Vector2(0, -44), "%s: braucht Kräuterkunde %d" % [iname, need], Color(1, 0.6, 0.5), 13)
+		return
+	var n := 1 + (1 if randf() < lvl * 0.03 else 0)
+	if not player.add_item(id, 0, n):
+		return
+	h[2] = 120.0   # wächst nach 2 Minuten nach
+	player.gain_prof("kraeuterkunde", 2.0 + need)
+	sfx("pickup", 0.8)
+
+
+# Herstellen: gibt eine Meldung zurück
+func craft(rec: Dictionary) -> String:
+	var p = player
+	var prof: String = rec["station"]
+	if p.prof_level(prof) < int(rec["lvl"]):
+		return "Braucht %s %d." % [Data.PROFESSIONS[prof]["name"], rec["lvl"]]
+	if rec["id"] == "_verbessern":
+		return upgrade_weapon()
+	if not p.has_items(rec["in"]):
+		return "Dir fehlen Zutaten."
+	if p.inventory.size() >= Data.INVENTORY_SIZE and not Data.ITEMS[rec["id"]].get("stack", false):
+		return "Inventar voll."
+	p.remove_items(rec["in"])
+	var rar := 0
+	var t: String = Data.ITEMS[rec["id"]].get("type", "")
+	if t in Data.SLOTS:
+		# Erfahrene Handwerker schaffen manchmal Besseres
+		var skill: int = p.prof_level(prof)
+		if randf() < skill * 0.02:
+			rar = 2 if randf() < skill * 0.01 else 1
+	p.add_item(rec["id"], rar, 1, false)
+	p.gain_prof(prof, float(rec["xp"]))
+	sfx("equip" if prof == "schmieden" else "potion")
+	var nm: String = p.item_name({"id": rec["id"], "rarity": rar, "count": 1})
+	return "Hergestellt: %s" % nm
+
+
+func upgrade_weapon() -> String:
+	var p = player
+	var w = p.weapon()
+	if w == null:
+		return "Du trägst keine Waffe."
+	var r: int = int(w["rarity"])
+	if r >= Data.UPGRADE.size():
+		return "Diese Waffe kann ein Schmied nicht weiter verbessern."
+	var up: Dictionary = Data.UPGRADE[r]
+	if p.prof_level("schmieden") < int(up["lvl"]):
+		return "Braucht Schmiedekunst %d." % up["lvl"]
+	if p.gold < int(up["gold"]) or not p.has_items(up["in"]):
+		return "Dir fehlen Gold oder Material."
+	p.gold -= int(up["gold"])
+	p.remove_items(up["in"])
+	w["rarity"] = r + 1
+	p.recompute()
+	p.gain_prof("schmieden", 10.0 + r * 5.0)
+	sfx("rare")
+	return "Verbessert: %s" % p.item_name(w)
+
+
 # ---------- Geräusche ----------
 func sfx(name: String, pitch: float = 1.0) -> void:
 	if sound != null:
@@ -281,6 +376,9 @@ func _physics_process(delta: float) -> void:
 		if autosave_t <= 0.0:
 			save_game()
 	_check_waystones()
+	for h in world.herbs:
+		if float(h[2]) > 0.0:
+			h[2] = maxf(0.0, float(h[2]) - delta)
 	# Welt bleibt monsterverseucht: Nachschub abseits des Spielers
 	spawn_t -= delta
 	if spawn_t <= 0.0:
@@ -782,6 +880,60 @@ func _run_autotest() -> void:
 	player.paths.clear()
 	player.path_slots = ["", "", "", ""]
 	player.ab = Abilities.new(player)
+	print("=== Berufe ===")
+	_check(world.herbs.size() > 40, "Kräuter in der Welt verteilt (%d)" % world.herbs.size())
+	var hi := -1
+	for i in world.herbs.size():
+		if world.herbs[i][1] == "heilkraut":
+			hi = i
+			break
+	player.position = world.herbs[hi][0] + Vector2(10, 0)
+	await get_tree().physics_frame
+	var it0: Array = interact_target()
+	_check(it0.size() == 2 and it0[0] == "herb", "Kraut in Reichweite erkannt")
+	var hk0: int = player.count_item("heilkraut")
+	gather(hi)
+	_check(player.count_item("heilkraut") > hk0 and float(world.herbs[hi][2]) > 0.0, "Heilkraut gesammelt, wächst nach")
+	player.add_item("heilkraut", 0, 6, false)
+	var pot0: int = player.count_item("heiltrank")
+	var rec_h: Dictionary = Data.RECIPES[0]
+	_check(craft(rec_h).begins_with("Hergestellt"), "Heiltrank gebraut")
+	_check(player.count_item("heiltrank") == pot0 + 1, "Heiltrank im Inventar")
+	player.position = world.stations["schmieden"] + Vector2(30, 0)
+	await get_tree().physics_frame
+	_check(interact_target() == ["station", "schmieden"], "Amboss erkannt")
+	crafting.open_station("schmieden")
+	_check(crafting.open and get_tree().paused, "Handwerks-Fenster öffnet")
+	crafting.close_craft()
+	player.profs["schmieden"] = {"lvl": 2, "xp": 0.0}
+	player.gold += 50
+	player.add_item("orkzahn", 0, 2, false)
+	player.add_item("schwert_eisen", 0, 1, false)
+	player.use_inventory(player.inventory.size() - 1)
+	var up_msg := upgrade_weapon()
+	_check(up_msg.begins_with("Verbessert") and int(player.weapon()["rarity"]) == 1, "Waffe beim Schmied verbessert (%s)" % up_msg)
+	player.gain_prof("alchemie", 200.0)
+	_check(player.prof_level("alchemie") >= 5 and player.ab.slots()[3] == "giftflasche", "Alchemie 5 gibt Giftflasche auf Platz 4")
+	var ge2 = _spawn_enemy("goblin", 2, player.position + Vector2(80, 0), -1)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	player.st = player.max_st
+	_check(player.ab.use(3) == "", "Giftflasche geworfen")
+	for f in 90:
+		await get_tree().physics_frame
+	_check(not is_instance_valid(ge2) or ge2.dot_t > 0.0 or ge2.hp < ge2.max_hp, "Giftwolke vergiftet")
+	_clear_enemies_near(player.position, 500.0)
+	player.add_item("krafttrank", 0, 1, false)
+	var ap1: float = player.attack_power()
+	player.potion_cd = 0.0
+	player.use_inventory(player.inventory.size() - 1)
+	_check(player.attack_power() > ap1, "Krafttrank stärkt")
+	var sv2 := Save.collect(self)
+	_check(sv2["player"]["profs"].has("alchemie"), "Berufe werden gespeichert")
+	player.ab = Abilities.new(player)
+	player.profs.clear()
+	player.prof_slot = ""
+	player.position = world.camp_pos + Vector2(60, 40)
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
 	player.position = Vector2(1250, world.road_y(1250))
 	bot_phase = "fight"
@@ -1078,4 +1230,16 @@ func _run_shots() -> void:
 	pfade.close_paths()
 	await get_tree().create_timer(0.5).timeout
 	await _shot("22_leiste")
+	player.position = world.stations["alchemie"] + Vector2(40, 50)
+	_clear_enemies_near(player.position, 600.0)
+	await get_tree().create_timer(1.0).timeout
+	await _shot("23_alchemietisch")
+	player.add_item("heilkraut", 0, 5, false)
+	player.add_item("schattenmoos", 0, 2, false)
+	player.profs["alchemie"] = {"lvl": 5, "xp": 3.0}
+	crafting.open_station("alchemie")
+	crafting.sel = 2
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("24_brauen")
+	crafting.close_craft()
 	get_tree().quit()

@@ -34,6 +34,8 @@ var dash_mult := 1.0   # weitere Rolle bei Sprung-Fähigkeiten
 var paths := {}            # Pfad -> {"pts": Punkte, "rank": Rang}
 var deeds := {}            # gezählte Taten (z. B. Siege je Monsterart)
 var path_slots := ["", "", "", ""]   # Plätze 5–8 der Leiste
+var profs := {}             # Beruf -> {"lvl", "xp"}
+var prof_slot := ""        # Berufs-Fähigkeit auf Platz 4 ("" = automatisch)
 var lb_combo := false      # Controller: LB gehalten + Steuerkreuz benutzt
 
 var atk_t := -1.0
@@ -113,7 +115,7 @@ func attack_power() -> float:
 	return (weapon_stat("dmg") + str_total() * 1.2 + sk(weapon_skill()) * 0.8) * (ab.power_mult() if ab != null else 1.0)
 
 func crit_chance() -> float:
-	return 0.05 + weapon_stat("crit") + sk(weapon_skill()) * 0.004
+	return 0.05 + weapon_stat("crit") + sk(weapon_skill()) * 0.004 + (ab.crit_bonus() if ab != null else 0.0)
 
 func block_reduction() -> float:
 	return minf(0.9, 0.55 + sk("block") * 0.012)
@@ -570,14 +572,31 @@ func use_potion(i: int = -1) -> String:
 	if potion_cd > 0.0 or downed:
 		return ""
 	if i < 0:
-		for k in inventory.size():
-			if inventory[k]["id"] == "heiltrank":
-				i = k
+		for want in ["heiltrank", "grosser_heiltrank"]:
+			for k in inventory.size():
+				if inventory[k]["id"] == want:
+					i = k
+					break
+			if i >= 0:
 				break
 	if i < 0:
 		main.float_text(position + Vector2(0, -40), "Kein Heiltrank!", Color(1, 0.5, 0.4), 13)
 		return "Kein Heiltrank."
 	var it: Dictionary = inventory[i]
+	var eff: String = item_data(it).get("effect", "")
+	if eff != "":
+		potion_cd = 1.0
+		it["count"] -= 1
+		if it["count"] <= 0:
+			inventory.remove_at(i)
+		if eff == "kraft":
+			ab.kraft_t = 60.0
+			main.float_text(position + Vector2(0, -40), "Kraft!", Color(1, 0.7, 0.2), 15)
+		elif eff == "gift":
+			ab.poison_t = 30.0
+			main.float_text(position + Vector2(0, -40), "Klinge vergiftet", Color(0.5, 1.0, 0.4), 15)
+		main.sfx("potion")
+		return "%s benutzt." % item_data(it).get("name", "")
 	var heal: float = max_hp * float(item_data(it).get("heal", 0.3))
 	hp = minf(max_hp, hp + heal)
 	potion_cd = 1.0
@@ -591,10 +610,78 @@ func use_potion(i: int = -1) -> String:
 
 
 func potion_count() -> int:
+	return count_item("heiltrank") + count_item("grosser_heiltrank")
+
+
+func count_item(id: String) -> int:
+	var n := 0
 	for it in inventory:
-		if it["id"] == "heiltrank":
-			return int(it["count"])
-	return 0
+		if it["id"] == id:
+			n += int(it["count"])
+	return n
+
+
+func has_items(need: Dictionary) -> bool:
+	for id in need:
+		if count_item(id) < int(need[id]):
+			return false
+	return true
+
+
+func remove_items(need: Dictionary) -> void:
+	for id in need:
+		var left: int = int(need[id])
+		for k in range(inventory.size() - 1, -1, -1):
+			if left <= 0:
+				break
+			var it: Dictionary = inventory[k]
+			if it["id"] != id:
+				continue
+			var take: int = mini(left, int(it["count"]))
+			it["count"] = int(it["count"]) - take
+			left -= take
+			if int(it["count"]) <= 0:
+				inventory.remove_at(k)
+
+
+# ---------- Berufe ----------
+func prof_level(id: String) -> int:
+	return int(profs.get(id, {}).get("lvl", 1))
+
+
+func prof_need(lvl: int) -> float:
+	return 8.0 + lvl * 4.0
+
+
+func gain_prof(id: String, amount: float) -> void:
+	if not profs.has(id):
+		profs[id] = {"lvl": 1, "xp": 0.0}
+	var pr: Dictionary = profs[id]
+	pr["xp"] = float(pr["xp"]) + amount * ab.learn_mult()
+	while float(pr["xp"]) >= prof_need(int(pr["lvl"])):
+		pr["xp"] = float(pr["xp"]) - prof_need(int(pr["lvl"]))
+		pr["lvl"] = int(pr["lvl"]) + 1
+		var pn: String = Data.PROFESSIONS[id]["name"]
+		main.log_msg("Beruf %s steigt auf %d." % [pn, pr["lvl"]], Color(0.6, 0.9, 0.7))
+		main.float_text(position + Vector2(0, -60), "%s +1" % pn, Color(0.6, 0.9, 0.7), 13)
+		var abid: String = Data.PROFESSIONS[id]["ability"]
+		if int(pr["lvl"]) == int(Data.PROF_ABILITIES[abid]["lvl"]):
+			main.big_notice("BERUFS-FÄHIGKEIT", "%s: %s liegt jetzt auf Platz 4." % [pn, Data.PROF_ABILITIES[abid]["name"]])
+			prof_slot = abid
+			main.sfx("levelup")
+
+
+# Fähigkeit auf Platz 4: gewählte, sonst die erste freigeschaltete
+func prof_ability() -> String:
+	if prof_slot != "" and Data.PROF_ABILITIES.has(prof_slot):
+		var a: Dictionary = Data.PROF_ABILITIES[prof_slot]
+		if prof_level(a["prof"]) >= int(a["lvl"]):
+			return prof_slot
+	for pid in Data.PROF_ORDER:
+		var abid: String = Data.PROFESSIONS[pid]["ability"]
+		if prof_level(pid) >= int(Data.PROF_ABILITIES[abid]["lvl"]):
+			return abid
+	return ""
 
 
 # Rasse beim Erstellen festlegen (Startpaket)

@@ -120,6 +120,12 @@ const ITEMS := {
 	"ring": {"name": "Ring der Flinkheit", "type": "trinket", "agility": 2, "value": 40},
 	"amulett": {"name": "Blutamulett", "type": "trinket", "strength": 2, "hp": 10.0, "value": 50},
 	"heiltrank": {"name": "Heiltrank", "type": "potion", "heal": 0.4, "value": 8, "stack": true},
+	"grosser_heiltrank": {"name": "Großer Heiltrank", "type": "potion", "heal": 0.75, "value": 25, "stack": true},
+	"krafttrank": {"name": "Krafttrank", "type": "potion", "effect": "kraft", "value": 30, "stack": true, "note": "60 Sekunden lang +25 % Schaden"},
+	"gifttrank": {"name": "Klingengift", "type": "potion", "effect": "gift", "value": 15, "stack": true, "note": "30 Sekunden lang vergiften deine Treffer"},
+	"heilkraut": {"name": "Heilkraut", "type": "material", "value": 2, "stack": true, "note": "Zutat für Heiltränke (Alchemie)"},
+	"schattenmoos": {"name": "Schattenmoos", "type": "material", "value": 5, "stack": true, "note": "Wächst im Dunkelwald und in den Ruinen"},
+	"feuerbluete": {"name": "Feuerblüte", "type": "material", "value": 12, "stack": true, "note": "Blüht nur in der Hitze des Drachenhorsts"},
 	"wolfsfell": {"name": "Wolfsfell", "type": "material", "value": 3, "stack": true},
 	"schattenfell": {"name": "Schattenfell", "type": "material", "value": 6, "stack": true},
 	"goblinohr": {"name": "Goblinohr", "type": "material", "value": 4, "stack": true},
@@ -192,6 +198,54 @@ const WEAPON_ABILITIES := {
 	"speer": ["sturmstoss", "wurfspeer"], "zweihand": ["erdbeben", "wirbelwind"],
 }
 const RACE_ABILITY := {"mensch": "zweiter_atem", "elf": "mondschritt", "zwerg": "steinhaut"}
+
+# ---------- Berufe ----------
+# Berufe steigen durch Tun (Sammeln, Herstellen). Ab Stufe 5 gibt jeder Beruf eine Fähigkeit für Platz 4.
+const PROFESSIONS := {
+	"kraeuterkunde": {"name": "Kräuterkunde", "desc": "Kräuter in der Wildnis sammeln (E an einer Pflanze).", "ability": "kraeuterkauen"},
+	"alchemie": {"name": "Alchemie", "desc": "Tränke brauen am Alchemietisch im Dorf.", "ability": "giftflasche"},
+	"schmieden": {"name": "Schmiedekunst", "desc": "Rüstung und Waffen schmieden und verbessern am Amboss im Dorf.", "ability": "schaerfen"},
+}
+const PROF_ORDER := ["kraeuterkunde", "alchemie", "schmieden"]
+const PROF_ABILITIES := {
+	"kraeuterkauen": {"name": "Kräuter kauen", "prof": "kraeuterkunde", "lvl": 5, "cost": 0.0, "cd": 45.0, "req": 0, "mult": 0.0,
+		"desc": "Kaut ein Heilkraut: heilt 30 % Leben über 6 Sekunden. Verbraucht 1 Heilkraut."},
+	"giftflasche": {"name": "Giftflasche", "prof": "alchemie", "lvl": 5, "cost": 10.0, "cd": 15.0, "req": 0, "mult": 0.0,
+		"desc": "Wirft eine Flasche auf den nächsten Gegner: Giftwolke, die alle darin vergiftet."},
+	"schaerfen": {"name": "Schärfen", "prof": "schmieden", "lvl": 5, "cost": 0.0, "cd": 60.0, "req": 0, "mult": 0.0,
+		"desc": "Du schärfst deine Waffe: 30 Sekunden +20 % Schaden und +10 % Krit."},
+}
+# Kräuter: Zone -> [[Kraut, Anzahl], …]; need = nötige Stufe in Kräuterkunde
+const HERBS := {
+	0: [["heilkraut", 4]], 1: [["heilkraut", 14]], 2: [["heilkraut", 5], ["schattenmoos", 10]],
+	3: [["schattenmoos", 8]], 4: [["feuerbluete", 10]],
+}
+const HERB_NEED := {"heilkraut": 1, "schattenmoos": 5, "feuerbluete": 12}
+# Rezepte: station = "alchemie" oder "schmieden"; lvl = nötige Berufsstufe; xp = Berufs-Erfahrung
+const RECIPES := [
+	{"id": "heiltrank", "station": "alchemie", "lvl": 1, "xp": 3, "in": {"heilkraut": 2}},
+	{"id": "gifttrank", "station": "alchemie", "lvl": 3, "xp": 4, "in": {"schattenmoos": 1, "goblinohr": 2}},
+	{"id": "grosser_heiltrank", "station": "alchemie", "lvl": 5, "xp": 6, "in": {"schattenmoos": 2, "heilkraut": 1}},
+	{"id": "krafttrank", "station": "alchemie", "lvl": 10, "xp": 10, "in": {"feuerbluete": 2, "orkzahn": 1}},
+	{"id": "kappe", "station": "schmieden", "lvl": 1, "xp": 3, "in": {"wolfsfell": 3}},
+	{"id": "lederwams", "station": "schmieden", "lvl": 2, "xp": 5, "in": {"wolfsfell": 5}},
+	{"id": "dolch", "station": "schmieden", "lvl": 3, "xp": 6, "in": {"knochen": 2, "wolfsfell": 1}},
+	{"id": "axt", "station": "schmieden", "lvl": 3, "xp": 6, "in": {"knochen": 2, "goblinohr": 2}},
+	{"id": "speer", "station": "schmieden", "lvl": 3, "xp": 6, "in": {"knochen": 3}},
+	{"id": "schwert_eisen", "station": "schmieden", "lvl": 4, "xp": 8, "in": {"knochen": 3, "orkzahn": 2}},
+	{"id": "helm", "station": "schmieden", "lvl": 5, "xp": 8, "in": {"orkzahn": 2, "knochen": 3}},
+	{"id": "kettenhemd", "station": "schmieden", "lvl": 8, "xp": 12, "in": {"orkzahn": 4, "knochen": 4, "schattenfell": 2}},
+	{"id": "zweihaender", "station": "schmieden", "lvl": 8, "xp": 12, "in": {"orkzahn": 5, "schattenfell": 2}},
+	{"id": "_verbessern", "station": "schmieden", "lvl": 2, "xp": 10, "in": {}},
+]
+# Waffe verbessern: Seltenheit r -> r+1 (Mythisch nur als Beute)
+const UPGRADE := [
+	{"lvl": 2, "gold": 20, "in": {"orkzahn": 2}},
+	{"lvl": 6, "gold": 60, "in": {"orkzahn": 4, "schattenfell": 2}},
+	{"lvl": 12, "gold": 150, "in": {"drachenschuppe": 2, "seelenstein": 1}},
+	{"lvl": 20, "gold": 400, "in": {"drachenschuppe": 5, "seelenstein": 3}},
+]
+
 
 # ---------- Pfade (Klassen, die man durch Taten lernt, nie auswählt) ----------
 # ranks = nötige Pfad-Punkte für Rang 1, 2, 3. Rang 1 = Pfad betreten.

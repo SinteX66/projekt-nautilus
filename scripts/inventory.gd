@@ -124,7 +124,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if not open:
 		if ev.is_action_pressed("inventory") and not main.hud.status_open and not main.hud.map_open and not main.player.downed:
 			# Controller-Y am Wegstein bedeutet Reisen, nicht Inventar
-			if ev is InputEventJoypadButton and main.near_waystone() != null:
+			if ev is InputEventJoypadButton and (main.near_waystone() != null or main.interact_target().size() > 0):
 				return
 			open_inv()
 			get_viewport().set_input_as_handled()

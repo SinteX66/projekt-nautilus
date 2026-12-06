@@ -6,6 +6,8 @@ const Data = preload("res://scripts/data.gd")
 var obstacles := []      # [Position, Radius, Art]
 var chop_trees := []     # Bäume, die der Holzfäller fällt
 var bushes := []         # Beerensträucher für die Sammlerin
+var herbs := []          # Kräuter: [Position, Kraut-ID, Nachwachs-Zeit (0 = da)]
+var stations := {}       # Handwerk im Dorf: "alchemie"/"schmieden" -> Position
 var houses := []         # Rect2
 var deco := []           # [Position, Größe, Farbe, Art]
 var ruin_walls := []     # Rect2
@@ -104,6 +106,10 @@ func build() -> void:
 		_add_obstacle(p, 16, "tree")
 	for i in 7:
 		bushes.append(Vector2(rng.randf_range(120, 480), rng.randf_range(1080, 2120)))
+	# Handwerksplätze im Dorf
+	stations = {"alchemie": Vector2(300, 1430), "schmieden": Vector2(700, 1450)}
+	for st in stations.values():
+		_add_obstacle(st, 14, "station")
 	# Wald und Gelände pro Zone
 	var counts := [0, 80, 150, 70, 55]
 	for z in range(1, Data.ZONES.size()):
@@ -241,6 +247,20 @@ func blocked(p: Vector2) -> bool:
 		if r.has_point(p):
 			return true
 	return false
+
+
+# Kräuter verteilen (nach dem Wald, damit sie nicht in Bäumen stehen)
+func place_herbs() -> void:
+	herbs.clear()
+	for z in Data.HERBS:
+		for row in Data.HERBS[z]:
+			for i in int(row[1]):
+				var p := random_point(int(z))
+				if int(z) == 0:
+					p = Vector2(rng.randf_range(80, 940), rng.randf_range(1000, 2200))
+					if _near_obstacle(p, 30) or blocked(p):
+						continue
+				herbs.append([p, row[0], 0.0])
 
 
 func random_point(z: int) -> Vector2:

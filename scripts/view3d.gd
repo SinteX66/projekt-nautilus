@@ -25,6 +25,7 @@ var fireflies: CPUParticles3D
 var night_lights := []      # Fensterlichter, Laternen: an in der Nacht
 var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D or null, "h": Höhe}
 var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
+var herb_sprites := []      # Sprite je Kraut (unsichtbar, solange es nachwächst)
 var fx_list := []          # kurze Effekte von Fähigkeiten: [Art, a, b, r, Restzeit]
 var loots := {}             # instance_id -> Sprite3D (Beute am Boden)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
@@ -43,7 +44,17 @@ static func to3(p: Vector2, h: float = 0.0) -> Vector3:
 func tex(n: String) -> Texture2D:
 	if not tex_cache.has(n):
 		var path := "res://assets/%s.png" % n
-		tex_cache[n] = load(path) if ResourceLoader.exists(path) else null
+		var tx: Texture2D = null
+		if ResourceLoader.exists(path):
+			tx = load(path)
+		else:
+			# Neue Datei, die Godot noch nicht importiert hat: direkt von der Festplatte lesen
+			var abs_path := ProjectSettings.globalize_path(path)
+			if FileAccess.file_exists(abs_path):
+				var im := Image.load_from_file(abs_path)
+				if im != null:
+					tx = ImageTexture.create_from_image(im)
+		tex_cache[n] = tx
 	return tex_cache[n]
 
 
@@ -337,6 +348,12 @@ func _props() -> void:
 	# Beerensträucher
 	for b in w.bushes:
 		spr("bush%d" % rng.randi_range(0, 2), to3(b), 1, 1.2)
+	# Kräuter und Handwerksplätze
+	herb_sprites.clear()
+	for h in w.herbs:
+		herb_sprites.append(spr("herb_" + str(h[1]), to3(h[0]), 1, 1.1, false))
+	spr("alchemy", to3(w.stations["alchemie"]), 1, 1.3)
+	spr("anvil", to3(w.stations["schmieden"]), 1, 1.3)
 	# Gras, Steine, Knochen (nur Deko, ohne Schatten)
 	var n := 0
 	for d in w.deco:
@@ -570,6 +587,7 @@ func _process(delta: float) -> void:
 	_sync_bodies()
 	_sync_shots()
 	_sync_loot()
+	_sync_herbs()
 	_sync_stones()
 	_fade_occluders()
 	_draw_fx()
@@ -754,6 +772,12 @@ func _sync_shots() -> void:
 			shots.erase(id)
 
 
+func _sync_herbs() -> void:
+	var w = main.world
+	for i in mini(herb_sprites.size(), w.herbs.size()):
+		(herb_sprites[i] as Sprite3D).visible = float(w.herbs[i][2]) <= 0.0
+
+
 func _sync_loot() -> void:
 	var seen := {}
 	for l in get_tree().get_nodes_in_group("loot"):
@@ -903,6 +927,10 @@ func _draw_ability_fx(p) -> void:
 		fx_ring(p.position, p.weapon_stat("reach") + 14.0, 10.0, Color(1, 1, 1, 0.35), sa, sa + 4.0)
 	if a.next_crit_t > 0.0:
 		fx_ring(p.position, p.RADIUS + 4.0, 3.0, Color(0.7, 0.5, 1.0, 0.7))
+	for cl in a.clouds:
+		fx_circle(cl[0], 80.0 + sin(t * 3.0) * 4.0, Color(0.4, 0.9, 0.3, 0.22), 0.05)
+	if a.sharp_t > 0.0 or a.kraft_t > 0.0:
+		fx_ring(p.position, p.RADIUS + 16.0, 2.0, Color(1, 0.7, 0.3, 0.5))
 	# blutende / vergiftete Monster
 	for e in main.enemies_near(p.position, 900.0):
 		if e.dot_t > 0.0:
