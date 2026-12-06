@@ -31,6 +31,10 @@ var bonus := {"strength": 0, "vitality": 0, "agility": 0, "hp": 0.0, "def": 0.0,
 var potion_cd := 0.0
 var ab              # aktive Fähigkeiten (abilities.gd)
 var dash_mult := 1.0   # weitere Rolle bei Sprung-Fähigkeiten
+var paths := {}            # Pfad -> {"pts": Punkte, "rank": Rang}
+var deeds := {}            # gezählte Taten (z. B. Siege je Monsterart)
+var path_slots := ["", "", "", ""]   # Plätze 5–8 der Leiste
+var lb_combo := false      # Controller: LB gehalten + Steuerkreuz benutzt
 
 var atk_t := -1.0
 var atk_hit_done := false
@@ -106,7 +110,7 @@ func move_speed() -> float:
 	return 175.0 + agi_total() * 2.0 + float(bonus["speed"]) + float(Data.RACES[race]["speed"])
 
 func attack_power() -> float:
-	return weapon_stat("dmg") + str_total() * 1.2 + sk(weapon_skill()) * 0.8
+	return (weapon_stat("dmg") + str_total() * 1.2 + sk(weapon_skill()) * 0.8) * (ab.power_mult() if ab != null else 1.0)
 
 func crit_chance() -> float:
 	return 0.05 + weapon_stat("crit") + sk(weapon_skill()) * 0.004
@@ -175,9 +179,14 @@ func _physics_process(delta: float) -> void:
 		use_potion()
 	ab.tick(delta)
 	if dodge_t < 0.0 and stagger_t <= 0.0:
-		for i in 4:
+		var lb: bool = not main.autotest and Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
+		for i in 8:
 			if _just("ability_%d" % (i + 1)):
-				var why: String = ab.use(i)
+				var slot := i
+				if lb and i < 4:
+					slot = i + 4   # LB + Steuerkreuz = Plätze 5–8
+					lb_combo = true
+				var why: String = ab.use(slot)
 				if why != "":
 					main.float_text(position + Vector2(0, -44), why, Color(0.85, 0.85, 0.85), 12)
 	exhausted_t = maxf(0.0, exhausted_t - delta)
@@ -298,6 +307,7 @@ func take_hit(attacker, dmg: float, unblockable: bool) -> String:
 		main.style["blocks"] += 1
 		if block_since <= perfect_window():
 			main.style["perfect"] += 1
+			add_deed("paladin", 1)
 			gain_skill("parade", 2.0)
 			gain_skill("block", 0.5)
 			riposte_t = 1.6
@@ -327,7 +337,7 @@ func take_hit(attacker, dmg: float, unblockable: bool) -> String:
 
 
 func _apply_damage(d: float) -> void:
-	d *= ab.damage_mult()
+	d = ab.absorb(d * ab.damage_mult())
 	if d <= 0.0:
 		return
 	hp -= d
@@ -365,6 +375,7 @@ func _finish_rescue() -> void:
 
 
 func gain_xp(amount: float) -> void:
+	amount *= ab.learn_mult()
 	xp += amount
 	while xp >= xp_needed():
 		xp -= xp_needed()
@@ -389,7 +400,7 @@ func gain_skill(id: String, amount: float) -> void:
 			cap_warned[id] = true
 			main.log_msg("%s ist an der Grenze (Stufe × 5). Steig eine Stufe auf!" % Data.SKILLS[id]["name"], Color(0.7, 0.7, 0.7))
 		return
-	s["xp"] += amount * float(Data.RACES[race]["skill_rate"])
+	s["xp"] += amount * float(Data.RACES[race]["skill_rate"]) * ab.learn_mult()
 	while s["xp"] >= skill_need(s["lvl"]) and s["lvl"] < skill_cap():
 		s["xp"] -= skill_need(s["lvl"])
 		s["lvl"] += 1
@@ -593,6 +604,57 @@ func apply_race(r: String) -> void:
 		skills[id]["lvl"] = int(sk_start[id])
 	recompute()
 	hp = max_hp
+
+
+# ---------- Pfade ----------
+func path_rank(id: String) -> int:
+	return int(paths.get(id, {}).get("rank", 0))
+
+
+func path_points(id: String) -> int:
+	return int(paths.get(id, {}).get("pts", 0))
+
+
+func add_deed(id: String, amount: int) -> void:
+	if not Data.PATHS.has(id):
+		return
+	if not paths.has(id):
+		paths[id] = {"pts": 0, "rank": 0}
+	var pd: Dictionary = paths[id]
+	pd["pts"] = int(pd["pts"]) + amount
+	var ranks: Array = Data.PATHS[id]["ranks"]
+	while int(pd["rank"]) < ranks.size() and int(pd["pts"]) >= int(ranks[int(pd["rank"])]):
+		pd["rank"] = int(pd["rank"]) + 1
+		var pname: String = Data.PATHS[id]["name"]
+		var ab_id: String = Data.PATHS[id]["abilities"][int(pd["rank"]) - 1]
+		var ab_name: String = Data.PATH_ABILITIES[ab_id]["name"]
+		if int(pd["rank"]) == 1:
+			main.big_notice("PFAD BETRETEN: " + pname.to_upper(), "Neue Fähigkeit: %s. Öffne die Pfade mit P, um sie auf die Leiste zu legen." % ab_name)
+			# automatisch auf einen freien Platz legen
+			var free := path_slots.find("")
+			if free >= 0:
+				path_slots[free] = ab_id
+		else:
+			main.big_notice("%s RANG %d" % [pname.to_upper(), int(pd["rank"])], "Neue Fähigkeit: %s." % ab_name)
+		main.log_msg("Pfad %s: Rang %d. Neue Fähigkeit: %s." % [pname, int(pd["rank"]), ab_name], Color(0.8, 0.65, 1.0))
+		if main.has_method("sfx"):
+			main.sfx("levelup")
+
+
+# Titel aus der Kombination der zwei stärksten Pfade
+func title() -> String:
+	var known := []
+	for id in Data.PATH_ORDER:
+		if path_rank(id) > 0:
+			known.append(id)
+	if known.is_empty():
+		return "Wiedergeborener"
+	known.sort_custom(func(a, b): return path_points(a) > path_points(b))
+	if known.size() == 1:
+		return Data.PATHS[known[0]]["name"]
+	var pair := [known[0], known[1]]
+	pair.sort()
+	return Data.PATH_TITLES.get("%s+%s" % [pair[0], pair[1]], Data.PATHS[known[0]]["name"])
 
 
 func sprite_name() -> String:

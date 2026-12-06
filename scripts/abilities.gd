@@ -1,6 +1,7 @@
 # Aktive Fähigkeiten des Helden (Tasten 1–4 / Steuerkreuz).
 # Platz 1+2: Fähigkeiten der angelegten Waffe (Stufe 1 und 10 der Waffen-Fertigkeit)
 # Platz 3: Rassen-Fähigkeit · Platz 4: Beruf (kommt später)
+# Platz 5–8: frei belegbar mit Fähigkeiten aus erlernten Pfaden (Fenster „Pfade“, Taste P)
 extends RefCounted
 
 const Data = preload("res://scripts/data.gd")
@@ -15,22 +16,43 @@ var next_crit_t := 0.0 # Schattenschritt: nächster Treffer kritisch
 var spin_t := 0.0      # Wirbelwind läuft
 var spin_tick := 0.0
 var flash := {}        # Fähigkeit -> kurzer Lichtblitz in der Leiste
+var rage_t := 0.0      # Blutrausch
+var leech_t := 0.0     # Unbändig
+var shield := 0.0      # Heiliger Schild (Lebenspunkte, die abgefangen werden)
+var shield_t := 0.0
+var consecrate_t := 0.0   # Weihe
+var consecrate_pos := Vector2.ZERO
+var consecrate_tick := 0.0
+var study_t := 0.0
+var marks := []        # Todesmarken: [Gegner, Restzeit, gesammelter Schaden]
+var runes := []        # Runenfallen: [Position, Restzeit]
+var storm := []        # Runensturm: [Position, Verzögerung]
 
 
 func _init(player) -> void:
 	p = player
 
 
-# Die 4 Plätze: Fähigkeits-ID oder "" (leer)
+static func info(id: String) -> Dictionary:
+	if Data.ABILITIES.has(id):
+		return Data.ABILITIES[id]
+	return Data.PATH_ABILITIES.get(id, {})
+
+
+# Die 8 Plätze: Fähigkeits-ID oder "" (leer)
 func slots() -> Array:
 	var w: Array = Data.WEAPON_ABILITIES.get(p.weapon_skill(), ["", ""])
-	return [w[0], w[1], Data.RACE_ABILITY.get(p.race, ""), ""]
+	var out := [w[0], w[1], Data.RACE_ABILITY.get(p.race, ""), ""]
+	out.append_array(p.path_slots)
+	return out
 
 
 func unlocked(id: String) -> bool:
 	if id == "":
 		return false
-	var a: Dictionary = Data.ABILITIES[id]
+	var a := info(id)
+	if a.has("path"):
+		return p.path_rank(a["path"]) >= int(a["rank"])
 	if int(a["req"]) <= 0:
 		return true
 	return p.sk(p.weapon_skill()) >= int(a["req"])
@@ -45,6 +67,7 @@ func tick(delta: float) -> void:
 		cd[k] = maxf(0.0, float(cd[k]) - delta)
 	for k in flash.keys():
 		flash[k] = maxf(0.0, float(flash[k]) - delta)
+	_tick_paths(delta)
 	stone_t = maxf(0.0, stone_t - delta)
 	hidden_t = maxf(0.0, hidden_t - delta)
 	poison_t = maxf(0.0, poison_t - delta)
@@ -61,9 +84,15 @@ func tick(delta: float) -> void:
 func use(slot: int) -> String:
 	var id: String = slots()[slot]
 	if id == "":
-		return "Platz %d ist noch leer." % (slot + 1) if slot == 3 else "Keine Fähigkeit."
-	var a: Dictionary = Data.ABILITIES[id]
+		if slot == 3:
+			return "Platz 4 ist für Berufe (kommt später)."
+		if slot >= 4:
+			return "Platz %d ist frei. Belege ihn im Pfade-Fenster (P)." % (slot + 1)
+		return "Keine Fähigkeit."
+	var a := info(id)
 	if not unlocked(id):
+		if a.has("path"):
+			return "%s: braucht %s Rang %d." % [a["name"], Data.PATHS[a["path"]]["name"], a["rank"]]
 		return "%s: braucht %s Stufe %d." % [a["name"], Data.SKILLS[p.weapon_skill()]["name"], a["req"]]
 	if cooldown(id) > 0.0:
 		return "%s lädt noch (%d s)." % [a["name"], ceili(cooldown(id))]
@@ -80,6 +109,8 @@ func use(slot: int) -> String:
 	flash[id] = 0.3
 	if int(a["req"]) > 0:
 		p.gain_skill(p.weapon_skill(), 0.6)
+	if a.has("path"):
+		p.add_deed(a["path"], 1)   # Pfade wachsen auch durch Benutzen
 	p.main.float_text(p.position + Vector2(0, -58), a["name"], Color(1, 0.88, 0.55), 15)
 	if p.main.has_method("sfx"):
 		p.main.sfx("ability")
@@ -89,6 +120,25 @@ func use(slot: int) -> String:
 # ---------- Hilfen ----------
 func _dmg(mult: float) -> float:
 	return p.attack_power() * mult * randf_range(0.9, 1.1)
+
+
+# Angriffskraft-Faktor (Blutrausch)
+func power_mult() -> float:
+	return 1.4 if rage_t > 0.0 else 1.0
+
+
+# Wird aufgerufen, wenn der Held einem Gegner Schaden zufügt
+func on_dealt(e, amount: float) -> void:
+	if leech_t > 0.0:
+		p.hp = minf(p.max_hp, p.hp + amount * 0.2)
+	for m in marks:
+		if m[0] == e:
+			m[2] = float(m[2]) + amount
+
+
+# Erfahrungs- und Fertigkeits-Faktor (Studie)
+func learn_mult() -> float:
+	return 1.5 if study_t > 0.0 else 1.0
 
 
 func _crit() -> bool:
@@ -112,7 +162,8 @@ func _hit_circle(center: Vector2, r: float, mult: float, stun: float) -> int:
 	var n := 0
 	for e in p.main.enemies_near(center, r + 60.0):
 		if e.hp > 0.0 and e.position.distance_to(center) <= r + e.radius:
-			_hit(e, mult)
+			if mult > 0.0:
+				_hit(e, mult)
 			if stun > 0.0 and is_instance_valid(e) and e.hp > 0.0 and not e.legendary:
 				e.stun(stun)
 			n += 1
@@ -281,4 +332,186 @@ func _do_steinhaut() -> bool:
 
 # Schaden, den der Held einsteckt, wird hiermit verändert
 func damage_mult() -> float:
-	return 0.4 if stone_t > 0.0 else 1.0
+	var m := 1.0
+	if stone_t > 0.0:
+		m *= 0.4
+	if rage_t > 0.0:
+		m *= 1.2
+	return m
+
+
+# Heiliger Schild fängt Schaden ab; gibt den Rest zurück
+func absorb(d: float) -> float:
+	if shield_t <= 0.0 or shield <= 0.0:
+		return d
+	var taken := minf(shield, d)
+	shield -= taken
+	if shield <= 0.0:
+		shield_t = 0.0
+	return d - taken
+
+
+# ---------- Pfade: laufende Effekte ----------
+func _tick_paths(delta: float) -> void:
+	rage_t = maxf(0.0, rage_t - delta)
+	leech_t = maxf(0.0, leech_t - delta)
+	shield_t = maxf(0.0, shield_t - delta)
+	study_t = maxf(0.0, study_t - delta)
+	if consecrate_t > 0.0:
+		consecrate_t -= delta
+		consecrate_tick -= delta
+		if consecrate_tick <= 0.0:
+			consecrate_tick = 0.5
+			_hit_circle(consecrate_pos, 110.0, Data.PATH_ABILITIES["weihe"]["mult"], 0.0)
+			if p.position.distance_to(consecrate_pos) < 110.0:
+				p.hp = minf(p.max_hp, p.hp + p.max_hp * 0.02)
+	for i in range(marks.size() - 1, -1, -1):
+		var m: Array = marks[i]
+		m[1] = float(m[1]) - delta
+		if float(m[1]) <= 0.0:
+			var e = m[0]
+			if is_instance_valid(e) and e.hp > 0.0:
+				var d := _dmg(Data.PATH_ABILITIES["todesmarke"]["mult"]) + float(m[2]) * 0.6
+				e.take_damage(d, p, true)
+				_fx("puff", e.position, e.position, 30.0)
+			marks.remove_at(i)
+	for i in range(runes.size() - 1, -1, -1):
+		var r: Array = runes[i]
+		r[1] = float(r[1]) - delta
+		var trig := false
+		for e in p.main.enemies_near(r[0], 60.0):
+			if e.hp > 0.0 and e.position.distance_to(r[0]) < 40.0 + e.radius:
+				trig = true
+				break
+		if trig:
+			_hit_circle(r[0], 80.0, Data.PATH_ABILITIES["runenfalle"]["mult"], 0.5)
+			_fx("circle", r[0], r[0], 80.0)
+			runes.remove_at(i)
+		elif float(r[1]) <= 0.0:
+			runes.remove_at(i)
+	for i in range(storm.size() - 1, -1, -1):
+		var st: Array = storm[i]
+		st[1] = float(st[1]) - delta
+		if float(st[1]) <= 0.0:
+			_hit_circle(st[0], 60.0, Data.PATH_ABILITIES["runensturm"]["mult"], 0.0)
+			_fx("circle", st[0], st[0], 60.0)
+			storm.remove_at(i)
+
+
+# ---------- Pfad-Fähigkeiten ----------
+func _do_blutrausch() -> bool:
+	rage_t = 10.0
+	return true
+
+
+func _do_kriegsschrei() -> bool:
+	_hit_circle(p.position, 140.0, 0.0, 1.5)
+	_fx("puff", p.position, p.position, 140.0)
+	if p.main.view3d != null:
+		p.main.view3d.add_shake(0.25)
+	return true
+
+
+func _do_unbaendig() -> bool:
+	leech_t = 8.0
+	return true
+
+
+func _do_heiliger_schild() -> bool:
+	shield = p.max_hp * 0.3
+	shield_t = 8.0
+	return true
+
+
+func _do_lichtschlag() -> bool:
+	var dir := _aim()
+	var center: Vector2 = p.position + dir * 34.0
+	_hit_circle(center, p.weapon_stat("reach") * 0.8, Data.PATH_ABILITIES["lichtschlag"]["mult"], 0.0)
+	p.hp = minf(p.max_hp, p.hp + p.max_hp * 0.1)
+	_fx("circle", center, center, p.weapon_stat("reach") * 0.8)
+	return true
+
+
+func _do_weihe() -> bool:
+	consecrate_t = 5.0
+	consecrate_pos = p.position
+	consecrate_tick = 0.0
+	return true
+
+
+func _do_hinterhalt() -> bool:
+	var e = p.main.nearest_enemy(p.position, p.weapon_stat("reach") + 50.0)
+	if e == null:
+		p.main.float_text(p.position + Vector2(0, -40), "Kein Ziel in Reichweite", Color(0.8, 0.8, 0.8))
+		return false
+	p.facing = (e.position - p.position).normalized()
+	# von hinten = der Gegner schaut von dir weg
+	var behind: bool = e.face.dot(p.position - e.position) < 0.0
+	_hit(e, Data.PATH_ABILITIES["hinterhalt"]["mult"] * (2.15 if behind else 1.0))
+	if behind:
+		p.main.float_text(p.position + Vector2(0, -70), "Von hinten!", Color(0.8, 0.6, 1.0), 14)
+	return true
+
+
+func _do_rauchbombe() -> bool:
+	for e in p.main.enemies_near(p.position, 200.0):
+		if e.position.distance_to(p.position) < 160.0 + e.radius:
+			if e.target == p:
+				e._lose_target()
+			if not e.legendary:
+				e.stun(1.0)
+	hidden_t = 1.5
+	p.main.release_all_tokens(p)
+	_fx("circle", p.position, p.position, 160.0)
+	return true
+
+
+func _do_todesmarke() -> bool:
+	var e = p.main.nearest_enemy(p.position, 300.0)
+	if e == null:
+		p.main.float_text(p.position + Vector2(0, -40), "Kein Ziel in der Nähe", Color(0.8, 0.8, 0.8))
+		return false
+	marks.append([e, 4.0, 0.0])
+	return true
+
+
+func _do_runenfalle() -> bool:
+	runes.append([p.position, 20.0])
+	if runes.size() > 3:
+		runes.pop_front()
+	return true
+
+
+func _do_runenbann() -> bool:
+	_hit_circle(p.position, 120.0, 0.0, 2.0)
+	_fx("circle", p.position, p.position, 120.0)
+	return true
+
+
+func _do_runensturm() -> bool:
+	for i in 5:
+		var off := Vector2.RIGHT.rotated(randf() * TAU) * randf_range(40.0, 170.0)
+		storm.append([p.position + off, 0.3 * (i + 1)])
+	return true
+
+
+func _do_schwachstelle() -> bool:
+	var e = p.main.nearest_enemy(p.position, 320.0)
+	if e == null:
+		p.main.float_text(p.position + Vector2(0, -40), "Kein Ziel in der Nähe", Color(0.8, 0.8, 0.8))
+		return false
+	e.vuln_t = 10.0
+	p.main.float_text(e.position + Vector2(0, -e.radius - 30), "Schwachstelle!", Color(0.6, 0.85, 1.0), 14)
+	return true
+
+
+func _do_studie() -> bool:
+	study_t = 30.0
+	return true
+
+
+func _do_erkenntnis() -> bool:
+	for k in cd.keys():
+		if k != "erkenntnis":
+			cd[k] = 0.0
+	return true

@@ -47,6 +47,8 @@ var fled := false
 var scan_t := 0.0
 var token_t := 0.0
 var stun_time := 0.0
+var vuln_t := 0.0      # Schwachstelle: nimmt mehr Schaden
+var last_crit := false
 var dot_dps := 0.0     # Schaden über Zeit (Blutung, Gift)
 var dot_t := 0.0
 var dot_from = null
@@ -101,6 +103,7 @@ func _physics_process(delta: float) -> void:
 	state_t += delta
 	anim += delta
 	flash = maxf(0.0, flash - delta)
+	vuln_t = maxf(0.0, vuln_t - delta)
 	if dot_t > 0.0:
 		dot_t -= delta
 		dot_tick -= delta
@@ -371,6 +374,11 @@ func _release_token() -> void:
 func take_damage(amount: float, from, crit: bool) -> void:
 	if hp <= 0.0:
 		return
+	if vuln_t > 0.0:
+		amount *= 1.35
+	last_crit = crit
+	if from == main.player and main.player.ab != null:
+		main.player.ab.on_dealt(self, amount)
 	hp -= amount
 	flash = 0.12
 	main.damage_text(position + Vector2(0, -radius), amount, crit, false)

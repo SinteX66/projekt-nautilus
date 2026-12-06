@@ -46,6 +46,7 @@ static func collect(main) -> Dictionary:
 			"skills": p.skills, "deaths": p.deaths,
 			"name": p.display_name, "race": p.race, "look": p.look, "base_hp": p.base_hp, "gold": p.gold,
 			"inventory": p.inventory, "equipment": p.equipment,
+			"paths": p.paths, "deeds": p.deeds, "path_slots": p.path_slots,
 		},
 		"village": main.village,
 		"npcs": npcs,
@@ -109,6 +110,29 @@ static func read(main, path: String = PATH) -> bool:
 		var eq: Dictionary = pd["equipment"]
 		for slot in Data.SLOTS:
 			p.equipment[slot] = _item(eq.get(slot))
+	if pd.has("paths"):
+		var pp: Dictionary = pd["paths"]
+		for id in pp:
+			if Data.PATHS.has(id):
+				p.paths[id] = {"pts": int(pp[id].get("pts", 0)), "rank": int(pp[id].get("rank", 0))}
+	if pd.has("deeds"):
+		var dd: Dictionary = pd["deeds"]
+		for k in dd:
+			p.deeds[str(k)] = int(dd[k])
+	else:
+		# alter Spielstand: bereits aktivierte Wegsteine zählen für den Runenmeister
+		var n := 0
+		for id in data.get("waystones", []):
+			if str(id) != "dorf":
+				n += 1
+		if n > 0:
+			p.paths["runenmeister"] = {"pts": n * 10, "rank": 0}
+	var ps: Array = pd.get("path_slots", [])
+	for i in mini(4, ps.size()):
+		var sid := str(ps[i])
+		p.path_slots[i] = sid if Data.PATH_ABILITIES.has(sid) else ""
+	for id in p.paths.keys():
+		p.add_deed(id, 0)   # Ränge nachrechnen
 	p.max_hp = 0.0
 	p.recompute()
 	p.hp = clampf(float(pd.get("hp", p.max_hp)), 1.0, p.max_hp)

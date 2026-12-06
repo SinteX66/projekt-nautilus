@@ -55,6 +55,7 @@ func _rows() -> Array:
 		return [
 			["Weiterspielen", ""],
 			["Einstellungen", ""],
+			["Pfade und Fähigkeiten", ""],
 			["Aussehen ändern", ""],
 			["Steuerung anzeigen", ""],
 			["Spiel speichern", ""],
@@ -86,23 +87,26 @@ func _activate(i: int) -> void:
 				sel = 0
 			2:
 				close_menu()
-				main.creation.open_editor(true)
+				main.pfade.open_paths()
 			3:
+				close_menu()
+				main.creation.open_editor(true)
+			4:
 				close_menu()
 				main.hud.help_open = true
 				main.hud.help_auto = 0.0
-			4:
+			5:
 				main.save_game()
 				flash_msg = "Gespeichert."
 				flash_t = 2.0
-			5:
+			6:
 				if confirm_new:
 					open = false
 					main.new_game_t = 1.0
 					main.request_new_game()
 				else:
 					confirm_new = true
-			6:
+			7:
 				main.save_game()
 				get_tree().quit()
 		return
@@ -218,7 +222,7 @@ func _draw() -> void:
 			draw_rect(rr, Color(GOLD, 0.6), false, 1.0)
 		var label: String = rows[i][0]
 		var col := TXT if active else Color(TXT, 0.8)
-		if page == "main" and i == 5 and confirm_new:
+		if page == "main" and i == 6 and confirm_new:
 			col = Color(1, 0.5, 0.4)
 		if rows[i][1] == "":
 			draw_string(font, Vector2(rr.position.x, rr.position.y + 21), label, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 16, col)

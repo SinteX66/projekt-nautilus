@@ -64,6 +64,17 @@ func _unhandled_input(ev: InputEvent) -> void:
 		main.request_new_game()
 		get_viewport().set_input_as_handled()
 		return
+	if ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_LEFT_SHOULDER and not status_open:
+		# Controller: LB kurz tippen = Status, LB halten + Steuerkreuz = Fähigkeiten 5–8
+		if ev.pressed:
+			main.player.lb_combo = false
+		elif not main.player.lb_combo:
+			status_open = true
+			help_open = false
+			help_auto = 0.0
+			get_tree().paused = true
+		get_viewport().set_input_as_handled()
+		return
 	if ev.is_action_pressed("status") or (status_open and ev.is_action_pressed("cancel")):
 		status_open = not status_open
 		help_open = false
@@ -450,42 +461,55 @@ func _draw_player_panel(p) -> void:
 	_t(Vector2(28, 154), "%d Gold" % p.gold, 12, Color(1, 0.85, 0.3), HORIZONTAL_ALIGNMENT_RIGHT, 312)
 
 
-# Fähigkeiten-Leiste unten in der Mitte (Tasten 1–4 / Steuerkreuz)
+# Fähigkeiten-Leiste unten in der Mitte: untere Reihe 1–4 (Waffe, Rasse, Beruf),
+# obere Reihe 5–8 (Pfade), sobald der erste Pfad betreten ist.
 func _draw_ability_bar(vs: Vector2, p) -> void:
 	var sl: Array = p.ab.slots()
-	var keys := ["1", "2", "3", "4"]
 	var w := 92.0
 	var x0 := vs.x / 2.0 - (w * 4.0 + 18.0) / 2.0
-	var y0 := vs.y - 74.0
-	for i in 4:
-		var r := Rect2(x0 + i * (w + 6.0), y0, w, 50)
-		var id: String = sl[i]
-		draw_rect(r, Color(0.05, 0.055, 0.08, 0.85))
-		var border := Color(GOLD, 0.5)
-		if id == "":
-			_t(r.position + Vector2(0, 31), "Beruf (bald)" if i == 3 else "—", 11, Color(DIM, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w)
+	var rows := 2 if not p.paths.is_empty() else 1
+	for row in rows:
+		var y0 := vs.y - 74.0 - row * 56.0
+		for c in 4:
+			var i: int = row * 4 + c
+			var r := Rect2(x0 + c * (w + 6.0), y0, w, 50)
+			_ability_slot(r, i, str(sl[i]), p)
+
+
+func _ability_slot(r: Rect2, i: int, id: String, p) -> void:
+	var w := r.size.x
+	draw_rect(r, Color(0.05, 0.055, 0.08, 0.85))
+	var border := Color(GOLD, 0.5) if i < 4 else Color(0.7, 0.55, 1.0, 0.5)
+	if id == "":
+		var empty := "—"
+		if i == 3:
+			empty = "Beruf (bald)"
+		elif i >= 4:
+			empty = "frei (P)"
+		_t(r.position + Vector2(0, 31), empty, 11, Color(DIM, 0.6), HORIZONTAL_ALIGNMENT_CENTER, w)
+	else:
+		var a: Dictionary = p.ab.info(id)
+		var ok: bool = p.ab.unlocked(id)
+		var cdv: float = p.ab.cooldown(id)
+		var col := TXT if ok else Color(DIM, 0.7)
+		if ok and cdv <= 0.0 and p.st >= float(a["cost"]):
+			border = GOLD if i < 4 else Color(0.8, 0.65, 1.0)
+		if float(p.ab.flash.get(id, 0.0)) > 0.0:
+			draw_rect(r, Color(1, 0.9, 0.5, 0.35))
+		_t(r.position + Vector2(0, 24), a["name"], 12 if a["name"].length() < 14 else 10, col, HORIZONTAL_ALIGNMENT_CENTER, w)
+		if not ok:
+			var need := ("Rang %d" % a["rank"]) if a.has("path") else ("ab Stufe %d" % a["req"])
+			_t(r.position + Vector2(0, 41), need, 10, Color(1, 0.55, 0.45, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
+		elif cdv > 0.0:
+			var frac: float = cdv / float(a["cd"])
+			draw_rect(Rect2(r.position.x, r.position.y, w * frac, 50), Color(0, 0, 0, 0.55))
+			_t(r.position + Vector2(0, 42), "%d s" % ceili(cdv), 12, Color(1, 0.85, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
+		elif float(a["cost"]) > 0.0:
+			_t(r.position + Vector2(0, 42), "%d Ausdauer" % int(a["cost"]), 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
 		else:
-			var a: Dictionary = Data.ABILITIES[id]
-			var ok: bool = p.ab.unlocked(id)
-			var cdv: float = p.ab.cooldown(id)
-			var col := TXT if ok else Color(DIM, 0.7)
-			if ok and cdv <= 0.0 and p.st >= float(a["cost"]):
-				border = GOLD
-			if float(p.ab.flash.get(id, 0.0)) > 0.0:
-				draw_rect(r, Color(1, 0.9, 0.5, 0.35))
-			_t(r.position + Vector2(0, 24), a["name"], 12, col, HORIZONTAL_ALIGNMENT_CENTER, w)
-			if not ok:
-				_t(r.position + Vector2(0, 41), "ab Stufe %d" % a["req"], 10, Color(1, 0.55, 0.45, 0.8), HORIZONTAL_ALIGNMENT_CENTER, w)
-			elif cdv > 0.0:
-				var frac: float = cdv / float(a["cd"])
-				draw_rect(Rect2(r.position.x, r.position.y, w * frac, 50), Color(0, 0, 0, 0.55))
-				_t(r.position + Vector2(0, 42), "%d s" % ceili(cdv), 12, Color(1, 0.85, 0.5), HORIZONTAL_ALIGNMENT_CENTER, w)
-			elif float(a["cost"]) > 0.0:
-				_t(r.position + Vector2(0, 42), "%d Ausdauer" % int(a["cost"]), 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
-			else:
-				_t(r.position + Vector2(0, 42), "Rasse", 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
-		draw_rect(r, border, false, 1.5)
-		_t(r.position + Vector2(5, 13), keys[i], 11, GOLD)
+			_t(r.position + Vector2(0, 42), "Rasse" if i == 2 else "bereit", 10, DIM, HORIZONTAL_ALIGNMENT_CENTER, w)
+	draw_rect(r, border, false, 1.5)
+	_t(r.position + Vector2(5, 13), str(i + 1), 11, GOLD)
 
 
 func _draw_village(vs: Vector2) -> void:
@@ -541,6 +565,7 @@ func _draw_help(vs: Vector2) -> void:
 		["Ausweichrolle", "Leertaste / Umschalt", "A / B"],
 		["Heiltrank trinken", "Q", "Rechten Stick drücken"],
 		["Fähigkeiten", "1  2  3  4", "Steuerkreuz"],
+		["Pfad-Fähigkeiten / Pfade", "5  6  7  8  /  P", "LB halten + Steuerkreuz"],
 		["Inventar", "I", "Y"],
 		["Wegstein: Reisen", "E", "Y (am Wegstein)"],
 		["Weltkarte", "M", "Ansicht-Taste (Back)"],
@@ -582,7 +607,7 @@ func _draw_status(vs: Vector2, p) -> void:
 	var y := y0 + 86.0
 	var info := [
 		["Name", p.display_name],
-		["Herkunft", "Wiedergeborener"],
+		["Titel", p.title()],
 		["Rasse", Data.RACES[p.race]["name"]],
 		["Waffe", p.item_name(p.weapon()) if p.weapon() != null else "Fäuste"],
 		["Gold", str(p.gold)],
@@ -638,6 +663,15 @@ func _draw_status(vs: Vector2, p) -> void:
 		_bar(Rect2(rx, y + 6, 366, 4), frac, Color(0.7, 0.58, 0.32))
 		y += 30.0
 	y += 4.0
+	_t(Vector2(rx, y), "PFADE", 13, GOLD)
+	_line(y + 6, rx, rx + 366)
+	y += 24.0
+	var pl := []
+	for pid in Data.PATH_ORDER:
+		if p.path_rank(pid) > 0:
+			pl.append("%s %d" % [Data.PATHS[pid]["name"], p.path_rank(pid)])
+	_t(Vector2(rx, y), "  ·  ".join(pl) if pl.size() > 0 else "Noch keiner betreten. Taste P zeigt, wie.", 12, TXT if pl.size() > 0 else DIM)
+	y += 22.0
 	_t(Vector2(rx, y), "PASSIV", 13, GOLD)
 	_line(y + 6, rx, rx + 366)
 	y += 26.0

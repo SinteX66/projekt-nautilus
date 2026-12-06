@@ -193,6 +193,69 @@ const WEAPON_ABILITIES := {
 }
 const RACE_ABILITY := {"mensch": "zweiter_atem", "elf": "mondschritt", "zwerg": "steinhaut"}
 
+# ---------- Pfade (Klassen, die man durch Taten lernt, nie auswählt) ----------
+# ranks = nötige Pfad-Punkte für Rang 1, 2, 3. Rang 1 = Pfad betreten.
+# Punkte gibt es für die passende Tat (deed) und für jede Nutzung einer Pfad-Fähigkeit.
+const PATHS := {
+	"berserker": {"name": "Berserker", "family": "Nahkampf", "ranks": [15, 40, 90],
+		"how": "Besiege Gegner, während dein Leben unter 40 % ist.",
+		"abilities": ["blutrausch", "kriegsschrei", "unbaendig"]},
+	"paladin": {"name": "Paladin", "family": "Glaube und Natur", "ranks": [25, 70, 150],
+		"how": "Halte stand: Perfekt-Blocks bringen dich auf diesen Pfad.",
+		"abilities": ["heiliger_schild", "lichtschlag", "weihe"]},
+	"assassine": {"name": "Assassine", "family": "Heimlichkeit und Fernkampf", "ranks": [15, 40, 90],
+		"how": "Erledige Gegner mit einem kritischen Dolchtreffer.",
+		"abilities": ["hinterhalt", "rauchbombe", "todesmarke"]},
+	"runenmeister": {"name": "Runenmeister", "family": "Magie", "ranks": [30, 80, 160],
+		"how": "Erwecke die alten Runen der Wegsteine (jeder Wegstein 10 Punkte).",
+		"abilities": ["runenfalle", "runenbann", "runensturm"]},
+	"gelehrter": {"name": "Gelehrter", "family": "Sonderformen", "ranks": [15, 25, 35],
+		"how": "Studiere die Monster: die ersten 5 Siege über jede Art zählen.",
+		"abilities": ["schwachstelle", "studie", "erkenntnis"]},
+}
+const PATH_ORDER := ["berserker", "paladin", "assassine", "runenmeister", "gelehrter"]
+const PATH_FAMILIES := ["Nahkampf", "Magie", "Heimlichkeit und Fernkampf", "Glaube und Natur", "Sonderformen"]
+const PATHS_PLANNED := 58   # so viele Pfade soll es einmal geben
+# Kombi-Titel aus den zwei stärksten Pfaden (Reihenfolge egal)
+const PATH_TITLES := {
+	"berserker+paladin": "Kreuzritter", "assassine+berserker": "Schlächter", "berserker+runenmeister": "Runenkrieger",
+	"berserker+gelehrter": "Kriegsherr", "assassine+paladin": "Inquisitor", "paladin+runenmeister": "Runenwächter",
+	"gelehrter+paladin": "Ordensmeister", "assassine+runenmeister": "Schattenweber", "assassine+gelehrter": "Spion",
+	"gelehrter+runenmeister": "Arkanist",
+}
+const PATH_ABILITIES := {
+	"blutrausch": {"name": "Blutrausch", "path": "berserker", "rank": 1, "cost": 10.0, "cd": 25.0, "req": 0, "mult": 0.0,
+		"desc": "10 Sekunden lang +40 % Schaden, aber du nimmst 20 % mehr Schaden."},
+	"kriegsschrei": {"name": "Kriegsschrei", "path": "berserker", "rank": 2, "cost": 20.0, "cd": 18.0, "req": 0, "mult": 0.0,
+		"desc": "Ein Brüllen lässt alle Gegner um dich 1,5 Sekunden taumeln."},
+	"unbaendig": {"name": "Unbändig", "path": "berserker", "rank": 3, "cost": 15.0, "cd": 30.0, "req": 0, "mult": 0.0,
+		"desc": "8 Sekunden lang heilt dich jeder Treffer um 20 % des Schadens."},
+	"heiliger_schild": {"name": "Heiliger Schild", "path": "paladin", "rank": 1, "cost": 15.0, "cd": 25.0, "req": 0, "mult": 0.0,
+		"desc": "Ein Lichtschild fängt 8 Sekunden lang Schaden ab (30 % deines Lebens)."},
+	"lichtschlag": {"name": "Lichtschlag", "path": "paladin", "rank": 2, "cost": 18.0, "cd": 8.0, "req": 0, "mult": 1.8,
+		"desc": "Ein heiliger Hieb nach vorn, der dich um 10 % heilt."},
+	"weihe": {"name": "Weihe", "path": "paladin", "rank": 3, "cost": 25.0, "cd": 20.0, "req": 0, "mult": 0.35,
+		"desc": "5 Sekunden geweihter Boden: schadet Gegnern und heilt dich."},
+	"hinterhalt": {"name": "Hinterhalt", "path": "assassine", "rank": 1, "cost": 15.0, "cd": 8.0, "req": 0, "mult": 1.4,
+		"desc": "Ein Stich nach vorn. Von hinten dreifacher Schaden."},
+	"rauchbombe": {"name": "Rauchbombe", "path": "assassine", "rank": 2, "cost": 15.0, "cd": 22.0, "req": 0, "mult": 0.0,
+		"desc": "Gegner um dich verlieren dich aus den Augen und taumeln."},
+	"todesmarke": {"name": "Todesmarke", "path": "assassine", "rank": 3, "cost": 20.0, "cd": 25.0, "req": 0, "mult": 2.0,
+		"desc": "Markiert ein Ziel. Nach 4 Sekunden platzt die Marke und verursacht viel Schaden."},
+	"runenfalle": {"name": "Runenfalle", "path": "runenmeister", "rank": 1, "cost": 15.0, "cd": 10.0, "req": 0, "mult": 2.0,
+		"desc": "Legt eine Rune auf den Boden, die explodiert, wenn ein Gegner sie betritt."},
+	"runenbann": {"name": "Runenbann", "path": "runenmeister", "rank": 2, "cost": 25.0, "cd": 20.0, "req": 0, "mult": 0.0,
+		"desc": "Ein Runenkreis bannt alle Gegner um dich 2 Sekunden lang."},
+	"runensturm": {"name": "Runensturm", "path": "runenmeister", "rank": 3, "cost": 30.0, "cd": 18.0, "req": 0, "mult": 1.2,
+		"desc": "Fünf Runen explodieren nacheinander rund um dich."},
+	"schwachstelle": {"name": "Schwachstelle", "path": "gelehrter", "rank": 1, "cost": 10.0, "cd": 12.0, "req": 0, "mult": 0.0,
+		"desc": "Du erkennst die Schwäche des nächsten Gegners: 10 Sekunden +35 % Schaden gegen ihn."},
+	"studie": {"name": "Studie", "path": "gelehrter", "rank": 2, "cost": 0.0, "cd": 90.0, "req": 0, "mult": 0.0,
+		"desc": "30 Sekunden lang +50 % Erfahrung und schnellere Fertigkeiten."},
+	"erkenntnis": {"name": "Erkenntnis", "path": "gelehrter", "rank": 3, "cost": 0.0, "cd": 60.0, "req": 0, "mult": 0.0,
+		"desc": "Alle anderen Fähigkeiten sind sofort wieder bereit."},
+}
+
 
 # Tastenbelegung. Tastatur/Maus und Controller (Xbox-Belegung; PlayStation entsprechend).
 static func setup_input() -> void:
@@ -216,6 +279,12 @@ static func setup_input() -> void:
 	_joy("ability_2", JOY_BUTTON_DPAD_UP)
 	_joy("ability_3", JOY_BUTTON_DPAD_RIGHT)
 	_joy("ability_4", JOY_BUTTON_DPAD_DOWN)
+	# Pfad-Fähigkeiten: Tasten 5–8 (Controller: LB halten + Steuerkreuz)
+	_keys("ability_5", [KEY_5])
+	_keys("ability_6", [KEY_6])
+	_keys("ability_7", [KEY_7])
+	_keys("ability_8", [KEY_8])
+	_keys("paths", [KEY_P])
 	# Kampf
 	_keys("attack", [KEY_J])
 	_mouse("attack", MOUSE_BUTTON_LEFT)

@@ -16,6 +16,8 @@ const Menu = preload("res://scripts/menu.gd")
 const Loot = preload("res://scripts/loot.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Creation = preload("res://scripts/creation.gd")
+const Pfade = preload("res://scripts/pfade.gd")
+const Abilities = preload("res://scripts/abilities.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
 
 var world
@@ -50,6 +52,7 @@ var use_save := true
 var view3d
 var inv
 var creation
+var pfade
 var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 
 
@@ -105,6 +108,9 @@ func _ready() -> void:
 	inv = Inventory.new()
 	inv.main = self
 	layer.add_child(inv)
+	pfade = Pfade.new()
+	pfade.main = self
+	layer.add_child(pfade)
 	creation = Creation.new()
 	creation.main = self
 	layer.add_child(creation)
@@ -188,10 +194,26 @@ func on_enemy_killed(e, killer) -> void:
 		killer.gain_xp(e.xp_value * 0.6)
 		log_msg("%s hat einen %s erlegt." % [killer.npc_name, e.display_name], Color(0.7, 0.9, 1.0))
 	_drop_loot(e)
+	_count_deeds(e)
 	if e.legendary:
 		big_notice("LEGENDÄR BESIEGT", "Vharzul, der Aschendrache, ist gefallen. Doch Drachen kehren zurück …")
 		log_msg("Vharzul ist gefallen!", Color(1, 0.8, 0.3))
 		dragon_respawn = 240.0
+
+
+# ---------- Taten für die Pfade ----------
+func _count_deeds(e) -> void:
+	if not e.hurt_by_player:
+		return
+	var p = player
+	if p.hp < p.max_hp * 0.4 and not p.downed:
+		p.add_deed("berserker", 1)
+	if e.last_crit and p.weapon_skill() == "dolch":
+		p.add_deed("assassine", 1)
+	var k := "kills_" + str(e.type_id)
+	p.deeds[k] = int(p.deeds.get(k, 0)) + 1
+	if int(p.deeds[k]) <= 5:
+		p.add_deed("gelehrter", 1)
 
 
 # ---------- Beute ----------
@@ -336,6 +358,7 @@ func _check_waystones() -> void:
 	for w in world.waystones:
 		if not w.active and player.position.distance_to(w.position) < 70.0:
 			world.activate_waystone(w.id, true)
+			player.add_deed("runenmeister", 10)
 			big_notice("WEGSTEIN AKTIVIERT", "%s ist jetzt mit deinen anderen Wegsteinen verbunden." % w.stone_name)
 			log_msg("%s aktiviert. An einem Wegstein E drücken (oder M), um zu reisen." % w.stone_name, Color(0.6, 0.8, 1.0))
 			save_game()
@@ -697,6 +720,47 @@ func _run_autotest() -> void:
 		for gd in ["m", "w"]:
 			var lk := HeroLook.random_look(gd)
 			_check(HeroLook.texture(rc, lk) != null, "Bild für %s/%s" % [rc, gd])
+	print("=== Pfade ===")
+	_check(player.title() == "Wiedergeborener" or player.paths.size() > 0, "Titel ohne Pfad")
+	player.add_deed("berserker", 15)
+	_check(player.path_rank("berserker") == 1 and player.path_slots[0] == "blutrausch", "Berserker betreten, Blutrausch liegt auf Platz 5")
+	player.add_deed("paladin", 70)
+	_check(player.path_rank("paladin") == 2, "Paladin Rang 2")
+	_check(player.title() == "Kreuzritter", "Kombi-Titel Berserker + Paladin = Kreuzritter (%s)" % player.title())
+	pfade.open_paths()
+	pfade._build_rows()
+	pfade.assign("lichtschlag")
+	_check(player.path_slots.has("lichtschlag"), "Fähigkeit im Pfade-Fenster auf die Leiste legen")
+	pfade.close_paths()
+	for pid in Data.PATH_ORDER:
+		player.add_deed(pid, 500)
+	player.st = player.max_st
+	var tg = _spawn_enemy("ork", 5, player.position + Vector2(50, 0), -1)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	for pid in Data.PATH_ORDER:
+		for abid in Data.PATHS[pid]["abilities"]:
+			if not is_instance_valid(tg) or tg.hp <= 0.0:
+				tg = _spawn_enemy("ork", 5, player.position + Vector2(50, 0), -1)
+				await get_tree().physics_frame
+				await get_tree().physics_frame
+			player.path_slots[0] = abid
+			player.st = player.max_st
+			player.ab.cd.clear()
+			player.facing = Vector2.RIGHT
+			var why2: String = player.ab.use(4)
+			_check(why2 == "", "%s funktioniert" % Data.PATH_ABILITIES[abid]["name"])
+			for f in 20:
+				await get_tree().physics_frame
+	for f in 300:
+		await get_tree().physics_frame
+	_clear_enemies_near(player.position, 500.0)
+	var sv := Save.collect(self)
+	_check(sv["player"]["paths"].has("gelehrter") and sv["player"]["path_slots"].size() == 4, "Pfade werden gespeichert")
+	player.hp = player.max_hp
+	player.paths.clear()
+	player.path_slots = ["", "", "", ""]
+	player.ab = Abilities.new(player)
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
 	player.position = Vector2(1250, world.road_y(1250))
 	bot_phase = "fight"
@@ -982,4 +1046,15 @@ func _run_shots() -> void:
 	player.ab.use(2)
 	await get_tree().create_timer(0.12).timeout
 	await _shot("20_faehigkeiten")
+	player.add_deed("berserker", 45)
+	player.add_deed("runenmeister", 30)
+	player.add_deed("gelehrter", 6)
+	hud.notice_t = 0.0
+	pfade.open_paths()
+	pfade.sel = 1
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("21_pfade")
+	pfade.close_paths()
+	await get_tree().create_timer(0.5).timeout
+	await _shot("22_leiste")
 	get_tree().quit()
