@@ -18,6 +18,7 @@ const Inventory = preload("res://scripts/inventory.gd")
 const Creation = preload("res://scripts/creation.gd")
 const Pfade = preload("res://scripts/pfade.gd")
 const Abilities = preload("res://scripts/abilities.gd")
+const Sfx = preload("res://scripts/sfx.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
 
 var world
@@ -53,6 +54,7 @@ var view3d
 var inv
 var creation
 var pfade
+var sound
 var hd := true  # HD-2D-Ansicht an (F3 schaltet auf die alte Draufsicht)
 
 
@@ -61,6 +63,8 @@ func _ready() -> void:
 	Data.setup_input()
 	Settings.load_file()
 	autotest = "--autotest" in OS.get_cmdline_user_args()
+	sound = Sfx.new()
+	add_child(sound)
 	world = World.new()
 	add_child(world)
 	world.build()
@@ -195,10 +199,18 @@ func on_enemy_killed(e, killer) -> void:
 		log_msg("%s hat einen %s erlegt." % [killer.npc_name, e.display_name], Color(0.7, 0.9, 1.0))
 	_drop_loot(e)
 	_count_deeds(e)
+	if e.position.distance_to(player.position) < 900.0:
+		sfx("kill", 1.4 if e.radius < 16.0 else 0.8)
 	if e.legendary:
 		big_notice("LEGENDÄR BESIEGT", "Vharzul, der Aschendrache, ist gefallen. Doch Drachen kehren zurück …")
 		log_msg("Vharzul ist gefallen!", Color(1, 0.8, 0.3))
 		dragon_respawn = 240.0
+
+
+# ---------- Geräusche ----------
+func sfx(name: String, pitch: float = 1.0) -> void:
+	if sound != null:
+		sound.play(name, pitch)
 
 
 # ---------- Taten für die Pfade ----------
@@ -359,6 +371,7 @@ func _check_waystones() -> void:
 		if not w.active and player.position.distance_to(w.position) < 70.0:
 			world.activate_waystone(w.id, true)
 			player.add_deed("runenmeister", 10)
+			sfx("waystone")
 			big_notice("WEGSTEIN AKTIVIERT", "%s ist jetzt mit deinen anderen Wegsteinen verbunden." % w.stone_name)
 			log_msg("%s aktiviert. An einem Wegstein E drücken (oder M), um zu reisen." % w.stone_name, Color(0.6, 0.8, 1.0))
 			save_game()
@@ -720,6 +733,14 @@ func _run_autotest() -> void:
 		for gd in ["m", "w"]:
 			var lk := HeroLook.random_look(gd)
 			_check(HeroLook.texture(rc, lk) != null, "Bild für %s/%s" % [rc, gd])
+	print("=== Geräusche ===")
+	_check(sound.streams.size() >= 15, "%d Geräusche erzeugt" % sound.streams.size())
+	var loud := 0
+	var hd: PackedByteArray = sound.streams["hit"].data
+	for i in range(0, hd.size(), 2):
+		loud = maxi(loud, absi(hd.decode_s16(i)))
+	_check(loud > 8000, "Treffer-Geräusch ist hörbar (%d)" % loud)
+	sfx("levelup")
 	print("=== Pfade ===")
 	_check(player.title() == "Wiedergeborener" or player.paths.size() > 0, "Titel ohne Pfad")
 	player.add_deed("berserker", 15)

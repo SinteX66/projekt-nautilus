@@ -224,6 +224,7 @@ func _physics_process(delta: float) -> void:
 		elif _just("attack") and atk_t < 0.0 and st >= 5.0:
 			atk_t = 0.0
 			atk_hit_done = false
+			main.sfx("swing", 1.0 / weapon_speed())
 			st -= 6.0
 			st_delay = 0.5
 			blocking = false
@@ -287,6 +288,7 @@ func _do_hit() -> void:
 		var g: float = clamp(1.0 + (e.level - level) * 0.15, 0.3, 2.0)
 		gain_skill(weapon_skill(), g)
 		e.take_damage(dmg, self, crit)
+		main.sfx("crit" if crit else "hit")
 		if ab.poison_t > 0.0 and is_instance_valid(e) and e.hp > 0.0:
 			e.add_dot(attack_power() * 0.25, 5.0, self)
 
@@ -314,6 +316,7 @@ func take_hit(attacker, dmg: float, unblockable: bool) -> String:
 			st = minf(max_st, st + 12.0)
 			perfect_flash = 0.4
 			main.float_text(position + Vector2(0, -34), "PERFEKT!", Color(1, 0.85, 0.35), 20)
+			main.sfx("perfect")
 			return "perfect"
 		var cost := dmg * 0.9 * (1.0 - minf(0.5, sk("block") * 0.01))
 		if st >= cost:
@@ -321,6 +324,7 @@ func take_hit(attacker, dmg: float, unblockable: bool) -> String:
 			st_delay = 0.7
 			gain_skill("block", 1.0)
 			main.float_text(position + Vector2(0, -30), "Geblockt", Color(0.8, 0.85, 0.95))
+			main.sfx("block")
 			_apply_damage(dmg * (1.0 - block_reduction()) * defense_mult())
 			return "block"
 		st = 0.0
@@ -345,6 +349,7 @@ func _apply_damage(d: float) -> void:
 	if main.view3d != null:
 		main.view3d.add_shake(clampf(d / max_hp * 3.0, 0.08, 0.6))
 	hurt_flash = 0.2
+	main.sfx("hurt")
 	main.damage_text(position + Vector2(0, -RADIUS), d, false, true)
 	if hp <= 0.0:
 		_start_rescue()
@@ -389,6 +394,7 @@ func gain_xp(amount: float) -> void:
 		hp = max_hp
 		st = max_st
 		cap_warned.clear()
+		main.sfx("levelup")
 		main.big_notice("STUFE %d" % level, "Leben, Ausdauer und Attribute steigen. Fertigkeits-Grenze jetzt %d." % skill_cap())
 		main.log_msg("Du erreichst Stufe %d." % level, Color(1, 0.85, 0.4))
 
