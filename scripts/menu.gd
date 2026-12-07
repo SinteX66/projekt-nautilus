@@ -73,7 +73,7 @@ func _rows() -> Array:
 		["Schadenszahlen", "An" if v["numbers"] else "Aus"],
 		["Länge eines Tages", Settings.DAY_NAMES[int(v["day"])]],
 		["Ansicht", "HD-2D" if main.hd else "Alte Draufsicht"],
-		["Figuren wippen im Stand", "An" if v["bob"] else "Aus"],
+		["Figuren atmen im Stand", "An" if v.get("idle_anim", false) else "Aus"],
 		["Zurück", ""],
 	]
 
@@ -144,7 +144,7 @@ func _change(i: int, dir: int) -> void:
 		8:
 			main.set_hd(not main.hd)
 		9:
-			v["bob"] = not v["bob"]
+			v["idle_anim"] = not v.get("idle_anim", false)
 		_:
 			return
 	Settings.apply(main)

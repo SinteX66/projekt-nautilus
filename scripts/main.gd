@@ -22,6 +22,7 @@ const Abilities = preload("res://scripts/abilities.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Craft = preload("res://scripts/craft.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const LpcLook = preload("res://scripts/lpc_look.gd")
 const WorldGenRef = preload("res://scripts/worldgen.gd")
 
 var world
@@ -997,7 +998,7 @@ func _run_autotest() -> void:
 	_check(player.ab.slots()[2] == "mondschritt" and player.ab.use(2) == "" and player.is_hidden(), "Elfen-Mondschritt macht unsichtbar")
 	var ltex: Texture2D = player.look_texture()
 	_check(not HeroLook.build_image("mensch", HeroLook.default_look()).is_invisible(), "Bausteine werden geladen (auch ohne Import)")
-	_check(ltex != null and ltex.get_width() == 104 and ltex.get_height() == 36, "Heldenbild wird aus Bausteinen gebaut")
+	_check(ltex != null and (ltex.get_width() == 160 and ltex.get_height() == 52) if LpcLook.available() else (ltex.get_width() == 104 and ltex.get_height() == 36), "Heldenbild wird aus Bausteinen gebaut")
 	for rc in Data.RACE_ORDER:
 		for gd in ["m", "w"]:
 			var lk := HeroLook.random_look(gd)

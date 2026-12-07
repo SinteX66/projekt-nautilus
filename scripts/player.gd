@@ -3,6 +3,7 @@ extends CharacterBody2D
 
 const Data = preload("res://scripts/data.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const LpcLook = preload("res://scripts/lpc_look.gd")
 const Abilities = preload("res://scripts/abilities.gd")
 const RADIUS := 14.0
 const ATTACK_TIME := 0.34
@@ -755,6 +756,8 @@ func look_key() -> String:
 
 
 func look_texture() -> Texture2D:
+	if LpcLook.available():
+		return LpcLook.still(race, look, LpcLook.equip_opts(equipment))
 	return HeroLook.texture(race, look)
 
 

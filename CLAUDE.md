@@ -12,6 +12,7 @@ HD-2D-Fantasy-RPG in Godot 4.7.2 (GDScript). Besitzer: Bedi (Anfänger, will all
 - `scripts/worldgen.gd` – Welt aus Seed (32 × 24 km, Landschaften, Flüsse). `scripts/world.gd` – lädt 64-m-Stücke, Höhen (`height_at`), Wegsteine, Orte.
 - `scripts/view2d.gd` – **aktuelle Ansicht**: Pixel-Art von oben (RPG-Maker-Stil). Boden-Shader mit Ecken-Kacheln (Materialien M_TIEF…M_SCHNEE, Ufer-Ringe, Klippenkanten aus Höhenstufen), Bäume/Figuren nach Tiefe sortiert, CanvasModulate (main.darkness) für Tag/Nacht, PointLight2D. `vfx2d.gd` = Effekte dazu. Variable heißt in main noch `view3d`.
 - `scripts/view3d.gd`, `vfx.gd` – alte 3D-Ansicht (nicht mehr geladen; vfx.gd liefert noch Farben `col_of`).
+- `scripts/lpc_look.gd` – Figuren aus dem LPC-Baukasten (`assets/lpc/figur/`, gebaut mit `werkzeuge/lpc_figuren.py`): Ebenen-Blatt 8 Spalten × (9 Bewegungen × 4 Richtungen), Schwert als eigenes 128er-Blatt. view2d wählt die Bewegung je Aktion (`_lpc_anim`). Kein Wippen mehr (Einstellung „Figuren atmen im Stand“, Standard aus).
 - `scripts/settlement.gd` + `npc.gd` – lebendiges Dorf. `hud.gd`, `inventory.gd`, `pfade.gd`, `craft.gd` – Oberflächen.
 - `assets/lpc/` – freies Paket „LPC Revised“ (CC-BY/OGA-BY, **Namensnennung Pflicht**, siehe `assets/lpc/CREDITS.md`), zugeschnitten mit `werkzeuge/lpc_import.py` (Quelle: github.com/ElizaWy/LPC). `assets/` sonst selbst erzeugt (`werkzeuge/gen_*.py`), `assets/pixellab/<volk>_<m|w>/<richtung>.png` – Figuren von PixelLab (nur auf Bedis PC).
 

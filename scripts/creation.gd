@@ -6,6 +6,7 @@ extends Control
 
 const Data = preload("res://scripts/data.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const LpcLook = preload("res://scripts/lpc_look.gd")
 const GOLD := Color(0.82, 0.7, 0.45)
 const BG := Color(0.05, 0.055, 0.08, 0.96)
 const TXT := Color(0.93, 0.91, 0.86)
@@ -251,16 +252,24 @@ func _draw() -> void:
 	_t(Vector2(r.position.x, r.position.y + 66), sub, 14, DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	draw_line(Vector2(r.position.x + 40, r.position.y + 80), Vector2(r.end.x - 40, r.position.y + 80), Color(GOLD, 0.4), 1.0)
 	# Vorschau: großer Held auf einem Lichtkreis, läuft auf der Stelle
-	var tex := HeroLook.texture(race, look)
+	var lpc: bool = LpcLook.available()
+	var tex: Texture2D = LpcLook.sheet(race, look) if lpc else HeroLook.texture(race, look)
 	var scale := 8.0
 	var center := Vector2(r.position.x + 250, r.position.y + 330)
 	draw_set_transform(center + Vector2(0, 128), 0, Vector2(1, 0.3))
 	draw_circle(Vector2.ZERO, 110, Color(GOLD, 0.08))
 	draw_circle(Vector2.ZERO, 70, Color(0, 0, 0, 0.35))
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
-	var frame := int(anim * 5.0) % 4
-	var src := Rect2(frame * 26, 0, 26, 36)
-	draw_texture_rect_region(tex, Rect2(center - Vector2(13, 20) * scale, Vector2(26, 36) * scale), src)
+	if lpc:
+		# läuft auf der Stelle, Blick zum Spieler
+		var lf: int = LpcLook.frame_index(LpcLook.A_WALK, 2, int(anim * 9.0) % 8)
+		var ls := 5.0
+		var lsrc := Rect2((lf % LpcLook.COLS) * LpcLook.F, (lf / LpcLook.COLS) * LpcLook.F, LpcLook.F, LpcLook.F)
+		draw_texture_rect_region(tex, Rect2(center + Vector2(-32.0 * ls, 128.0 - float(LpcLook.FOOT) * ls), Vector2(64, 64) * ls), lsrc)
+	else:
+		var frame := int(anim * 5.0) % 4
+		var src := Rect2(frame * 26, 0, 26, 36)
+		draw_texture_rect_region(tex, Rect2(center - Vector2(13, 20) * scale, Vector2(26, 36) * scale), src)
 	# Rassenbeschreibung unter der Vorschau
 	var y := r.position.y + 512.0
 	_t(Vector2(r.position.x + 40, y), Data.RACES[race]["name"].to_upper(), 16, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 420)

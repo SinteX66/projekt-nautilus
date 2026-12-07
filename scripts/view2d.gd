@@ -9,6 +9,7 @@ const Data = preload("res://scripts/data.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Vfx2D = preload("res://scripts/vfx2d.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const LpcLook = preload("res://scripts/lpc_look.gd")
 const M := 32.0             # Pixel je Meter
 const OLD := 32.0 / 18.0    # alte, selbst gemalte Bilder: so groß wie bisher
 const OBJ := "lpc/obj/"
@@ -1160,7 +1161,36 @@ func _new_body(n) -> Dictionary:
 	var h: float = (s.texture.get_height() * sc) if s.texture != null else 50.0
 	var sw: float = clampf(((s.texture.get_width() / float(s.hframes)) * sc if s.texture != null else 40.0) / 50.0, 0.5, 3.0)
 	sh.scale = Vector2(sw, sw * 0.8)
-	return {"wrap": wrap, "spr": s, "glow": g, "shadow": sh, "h": h, "last": n.position, "walk": 0.0, "sc": sc}
+	return {"wrap": wrap, "spr": s, "glow": g, "shadow": sh, "h": h, "last": n.position, "walk": 0.0, "sc": sc,
+		"lpc": false, "lpckey": "", "atk_last": -1.0, "swing_n": 0, "anim_t": 0.0}
+
+
+# Monster, die als LPC-Figur gezeigt werden: [Volk, Aussehen, Ausrüstung, Größe]
+const LPC_ENEMIES := {
+	"goblin": ["goblin", {"gender": "m", "hair": 7, "hair_color": 1, "beard": 0, "skin": 0, "eyes": 4, "cape": 4}, {"sword": "iron", "pants": 2}, 0.8],
+	"goblin_bogen": ["goblin", {"gender": "m", "hair": 1, "hair_color": 1, "beard": 0, "skin": 0, "eyes": 4, "cape": 1}, {"helm": "kettenhaube", "pants": 2}, 0.8],
+	"ork": ["ork", {"gender": "m", "hair": 6, "hair_color": 1, "beard": 0, "skin": 0, "eyes": 2, "cape": 3}, {"sword": "steel", "helm": "norman", "pants": 1}, 1.15],
+}
+
+
+# [Volk, Aussehen, Ausrüstung, Größe] für eine LPC-Figur, oder leer
+func _lpc_spec(n) -> Array:
+	if not LpcLook.available():
+		return []
+	if n == main.player:
+		return [str(n.race), n.look, LpcLook.equip_opts(n.equipment), float(RACE_SIZE.get(str(n.race), 1.0))]
+	if n.is_in_group("npcs"):
+		if n.look.is_empty():
+			return []
+		var o := {}
+		if n.role == "jaeger":
+			o["sword"] = "iron"
+		var sz: float = float(RACE_SIZE.get(str(n.race), 1.0)) * (0.66 if n.is_child() else 1.0)
+		return [str(n.race), n.look, o, sz]
+	if LPC_ENEMIES.has(n.type_id):
+		var e: Array = LPC_ENEMIES[n.type_id]
+		return [e[0], e[1], e[2], float(e[3]) * (1.25 if n.legendary else 1.0)]
+	return []
 
 
 func _sync_bodies() -> void:
@@ -1175,49 +1205,121 @@ func _sync_bodies() -> void:
 		if not bodies.has(id):
 			bodies[id] = _new_body(n)
 		var b: Dictionary = bodies[id]
-		var s: Sprite2D = b["spr"]
-		if (n == main.player or n.is_in_group("npcs")) and "race" in n and b.get("dirkey", "") != _dir_key(n):
-			b["dirkey"] = _dir_key(n)
-			var dt: Dictionary = HeroLook.dir_textures(str(n.race), _gender_of(n))
-			b["dirs"] = dt
-			if not dt.is_empty():
-				s.hframes = 1
-				s.frame = 0
-				s.flip_h = false
-				s.texture = dt["south"]
-				var sc: float = PL_SCALE * float(RACE_SIZE.get(str(n.race), 1.0)) * (0.62 if n.is_in_group("npcs") and n.is_child() else 1.0)
-				s.scale = Vector2(sc, sc)
-				b["sc"] = sc
-				s.offset = Vector2(-roundf(float(s.texture.get_width()) / 2.0), -float(dt["foot"]))
-				b["h"] = float(dt["foot"]) * sc * 0.8
-				b["look"] = n.look_key()
-				(b["shadow"] as Sprite2D).scale = Vector2(0.75, 0.6) * sc
-		if not (b.get("dirs", {}) as Dictionary).is_empty():
-			pass
-		elif n == main.player and b.get("look", "") != n.look_key():
-			b["look"] = n.look_key()
-			s.texture = n.look_texture()
-		elif n.is_in_group("npcs") and "look" in n and not n.look.is_empty() and b.get("look", "") != n.look_key():
-			b["look"] = n.look_key()
-			var nt: Texture2D = HeroLook.texture(n.race, n.look)
-			s.texture = nt
-			s.hframes = int(Data.PLAYER["sprite"][1])
-			var sc2: float = OLD * (0.62 if n.is_child() else 1.0)
-			s.scale = Vector2(sc2, sc2)
-			b["sc"] = sc2
-			s.offset = Vector2(-roundf(nt.get_width() / float(s.hframes) / 2.0), -nt.get_height())
-			b["h"] = nt.get_height() * sc2
 		var wrap: Node2D = b["wrap"]
 		if not vr.has_point(n.position):
 			wrap.visible = false
 			b["last"] = n.position
 			continue
+		var spec: Array = _lpc_spec(n)
+		if not spec.is_empty():
+			var key: String = "|".join(LpcLook.layers(spec[0], spec[1], spec[2])) + "|" + str((spec[2] as Dictionary).get("sword", "")) + "|" + str(spec[3])
+			if key != b["lpckey"]:
+				b["lpckey"] = key
+				b["lpc"] = true
+				var s: Sprite2D = b["spr"]
+				s.texture = LpcLook.sheet(spec[0], spec[1], spec[2])
+				s.hframes = LpcLook.COLS
+				s.vframes = LpcLook.ANIMS.size() * 4
+				s.flip_h = false
+				s.offset = Vector2(-LpcLook.F / 2.0, -float(LpcLook.FOOT))
+				var sc: float = float(spec[3])
+				s.scale = Vector2(sc, sc)
+				b["sc"] = sc
+				b["h"] = 48.0 * sc
+				(b["shadow"] as Sprite2D).scale = Vector2(0.75, 0.6) * sc
+				if b["glow"] != null:
+					(b["glow"] as Node).queue_free()
+					b["glow"] = null
+				_set_weapon(b, str((spec[2] as Dictionary).get("sword", "")), sc)
 		wrap.visible = true
 		_update_body(n, b)
 	for id in bodies.keys():
 		if not seen.has(id):
 			(bodies[id]["wrap"] as Node).queue_free()
 			bodies.erase(id)
+
+
+# Schwert vor und hinter der Figur (nur in Kampf-Bewegungen sichtbar)
+func _set_weapon(b: Dictionary, metal: String, sc: float) -> void:
+	for k in ["wpn", "wpnb"]:
+		if b.get(k) != null:
+			(b[k] as Node).queue_free()
+			b[k] = null
+	if metal == "":
+		return
+	var wrap: Node2D = b["wrap"]
+	for behind in [true, false]:
+		var w := Sprite2D.new()
+		w.texture = LpcLook.weapon(metal, behind)
+		if w.texture == null:
+			w.free()
+			continue
+		w.hframes = LpcLook.COLS
+		w.vframes = LpcLook.ANIMS.size() * 4
+		w.centered = false
+		w.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		w.offset = Vector2(-LpcLook.WF / 2.0, -float(LpcLook.FOOT) - (LpcLook.WF - LpcLook.F) / 2.0)
+		w.scale = Vector2(sc, sc)
+		wrap.add_child(w)
+		if behind:
+			wrap.move_child(w, (b["spr"] as Node).get_index())
+		b["wpnb" if behind else "wpn"] = w
+
+
+# Welche Bewegung passt gerade? Gibt [Bewegung, Richtung, Bild] zurück.
+func _lpc_anim(n, b: Dictionary, moved: float, step: Vector2, face: Vector2) -> Array:
+	var dt: float = maxf(frame_dt, 0.001)
+	b["anim_t"] = float(b["anim_t"]) + dt
+	var at: float = float(b["anim_t"])
+	var dir: int = LpcLook.dir_of(face)
+	if n == main.player:
+		if n.ab.spin_t > 0.0:
+			# Wirbel: Schlag, Blick dreht sich im Kreis (unten, rechts, oben, links)
+			var k: int = int(at * 14.0)
+			return [LpcLook.A_SLASH, [2, 3, 0, 1][k % 4], 3 + (k % 3)]
+		if n.dodge_t >= 0.0:
+			var p: float = clampf(n.dodge_t / n.DODGE_TIME, 0.0, 0.999)
+			return [LpcLook.A_JUMP, dir, int(p * 6.0)]
+		if n.atk_t >= 0.0:
+			if n.atk_t < float(b["atk_last"]) or float(b["atk_last"]) < 0.0:
+				b["swing_n"] = int(b["swing_n"]) + 1
+			b["atk_last"] = n.atk_t
+			var dur: float = n.ATTACK_TIME / maxf(0.1, n.weapon_speed())
+			var pa: float = clampf(n.atk_t / dur, 0.0, 0.999)
+			if int(b["swing_n"]) % 2 == 1:
+				return [LpcLook.A_SLASH, dir, int(pa * 7.0)]
+			return [LpcLook.A_HALF, dir, int(pa * 6.0)]
+		b["atk_last"] = -1.0
+		if n.blocking:
+			return [LpcLook.A_COMBAT, dir, 0]
+	elif n.is_in_group("npcs"):
+		if n.swing > 0.0:
+			var ps: float = clampf(1.0 - n.swing / 0.5, 0.0, 0.999)
+			return [LpcLook.A_SLASH if n.role == "jaeger" or n.state == "fight" else LpcLook.A_HALF, dir, int(ps * 6.0)]
+	else:
+		if n.state == n.S.WINDUP:
+			# Ausholen: Schlag-Bilder 0-3 langsam, je nach Ausholzeit
+			var pw: float = clampf(n.state_t / maxf(0.01, n.cur_windup), 0.0, 0.999)
+			return [LpcLook.A_SLASH, LpcLook.dir_of(n.attack_dir), int(pw * 4.0)]
+		if n.state == n.S.RECOVER and n.state_t < 0.25:
+			return [LpcLook.A_SLASH, LpcLook.dir_of(n.attack_dir), 4 + int(n.state_t / 0.25 * 3.0)]
+		if n.state == n.S.STUNNED:
+			return [LpcLook.A_COMBAT, dir, 1]
+	if moved > 0.4:
+		var speed: float = moved / dt
+		var run: bool = speed > 165.0
+		b["walk"] = float(b["walk"]) + moved / (9.0 if run else 7.5)
+		return [LpcLook.A_RUN if run else LpcLook.A_WALK, LpcLook.dir_of(step) if n != main.player else dir, int(b["walk"]) % 8]
+	var fight: bool = false
+	if n == main.player:
+		fight = main.in_combat()
+	elif not n.is_in_group("npcs"):
+		fight = n.state != n.S.IDLE and n.state != n.S.RETURN
+	if fight:
+		return [LpcLook.A_COMBAT, dir, int(at * 2.0) % 2 if Settings.get_bob() else 0]
+	if Settings.get_bob():
+		return [LpcLook.A_IDLE, dir, [0, 1, 2, 1][int(at * 2.5) % 4]]
+	return [LpcLook.A_IDLE, dir, 0]
 
 
 func _update_body(n, b: Dictionary) -> void:
@@ -1229,36 +1331,38 @@ func _update_body(n, b: Dictionary) -> void:
 	b["last"] = pos
 	wrap.position = pos
 	wrap.rotation = 0.0
+	s.position = Vector2.ZERO
 	var face := Vector2.RIGHT
 	if n == main.player:
 		face = n.facing
 	elif "face" in n:
 		face = n.face
-	var dirs: Dictionary = b.get("dirs", {})
-	if not dirs.is_empty():
-		var look_dir: Vector2 = step if moved > 0.4 and n != main.player else face
-		s.texture = dirs[HeroLook.dir_name(look_dir)]
-	elif absf(face.x) > 0.15:
-		s.flip_h = face.x < 0.0
-	if moved > 0.4:
-		b["walk"] = float(b["walk"]) + moved * 0.06
-	if s.hframes > 1:
-		s.frame = int(b["walk"]) % s.hframes if moved > 0.4 else 0
-	var has_dirs: bool = not dirs.is_empty()
+	elif "attack_dir" in n and n.state != n.S.IDLE:
+		face = n.attack_dir if n.target == null else (n.target.position - pos)
+	if not n.is_in_group("npcs") and n != main.player and moved > 0.4 and not (n.state == n.S.WINDUP):
+		face = step
+	var lpc: bool = bool(b["lpc"])
+	if lpc:
+		var a: Array = _lpc_anim(n, b, moved, step, face)
+		s.frame = LpcLook.frame_index(int(a[0]), int(a[1]), int(a[2]))
+	else:
+		if absf(face.x) > 0.15:
+			s.flip_h = face.x < 0.0
+		if moved > 0.4:
+			b["walk"] = float(b["walk"]) + moved * 0.06
+		if s.hframes > 1:
+			s.frame = int(b["walk"]) % s.hframes if moved > 0.4 else 0
 	var col := Color(1, 1, 1)
-	var squash := 1.0
-	wrap.visible = true
+	var lying := false
 	if n == main.player:
 		if n.hurt_flash > 0.0:
 			col = Color(2.0, 0.6, 0.6)
-		elif n.dodge_t >= 0.0:
-			col = Color(0.7, 0.9, 1.6)
 		elif n.perfect_flash > 0.0:
 			col = Color(2.0, 1.7, 0.9)
 		if n.downed:
-			col = Color(0.4, 0.4, 0.45)
-			squash = 0.35
-		if (n.atk_t >= 0.0 or n.ab.spin_t > 0.0) and not has_dirs and s.hframes > 2:
+			col = Color(0.55, 0.55, 0.6)
+			lying = true
+		if not lpc and (n.atk_t >= 0.0 or n.ab.spin_t > 0.0) and s.hframes > 2:
 			s.frame = 2
 		if n.ab.stone_t > 0.0:
 			col = col * Color(0.85, 0.8, 0.75)
@@ -1268,14 +1372,10 @@ func _update_body(n, b: Dictionary) -> void:
 		if n.flash > 0.0:
 			col = Color(2.0, 0.7, 0.7)
 		wrap.visible = n.visible and not n.downed
-		var lying: bool = "sleeping" in n and n.sleeping
-		if lying:
+		if "sleeping" in n and n.sleeping:
 			wrap.visible = main.settlement != null and main.settlement.house_at(main.player.position) == n.home and n.home >= 0
-			wrap.position = pos + Vector2(14, 10)
-			wrap.rotation = -PI / 2.0
-			s.modulate = Color(0.85, 0.85, 0.95)
-			s.scale = Vector2(float(b["sc"]), float(b["sc"]))
-			return
+			col = Color(0.85, 0.85, 0.95)
+			lying = true
 	else:
 		if n.flash > 0.0:
 			col = Color(2.2, 2.2, 2.2)
@@ -1287,33 +1387,30 @@ func _update_body(n, b: Dictionary) -> void:
 			col = Color(1, 1, 1).lerp(wc, p)
 		if n.hp <= 0.0:
 			col = Color(0.3, 0.3, 0.3)
+			lying = lpc
 		if n.legendary and n.enraged:
 			col = col * Color(1.3, 0.8, 0.7)
+	if lying:
+		# liegt auf der Seite (schlafend oder ausgeschaltet)
+		if lpc:
+			s.frame = LpcLook.frame_index(LpcLook.A_IDLE, 2, 0)
+		wrap.rotation = -PI / 2.0
+		wrap.position = pos + Vector2(14, 6)
 	s.modulate = col
+	var base: float = float(b["sc"])
+	s.scale = Vector2(base, base)
 	if b["glow"] != null:
 		var g: Sprite2D = b["glow"]
 		g.frame = s.frame
 		g.flip_h = s.flip_h
-	# Lebendig wirken: im Stand leicht atmen, beim Laufen kleine Hüpfer
-	var base: float = float(b["sc"])
-	var sx := 1.0
-	var lift := 0.0
-	var alive: bool = squash > 0.9 and not (("hp" in n) and float(n.hp) <= 0.0)
-	if alive and Settings.get_bob():
-		var ph: float = float(n.get_instance_id() % 997) * 0.37
-		if moved > 0.4:
-			var hop: float = absf(sin(float(b["walk"]) * PI))
-			lift = hop * 2.5
-			squash *= 1.0 + (hop - 0.5) * 0.05
-		else:
-			var w: float = sin(t * 3.4 + ph)
-			squash *= 1.0 + w * 0.035
-			sx = 1.0 - w * 0.02
-	s.scale = Vector2(base * sx, base * squash)
-	s.position = Vector2(0, -roundf(lift))
-	if b["glow"] != null:
-		(b["glow"] as Sprite2D).scale = s.scale
-		(b["glow"] as Sprite2D).position = s.position
+		g.scale = s.scale
+		g.position = s.position
+	for k in ["wpn", "wpnb"]:
+		if b.get(k) != null:
+			var w: Sprite2D = b[k]
+			w.frame = s.frame
+			w.modulate = col
+			w.visible = not lying
 
 
 func _sync_herbs() -> void:

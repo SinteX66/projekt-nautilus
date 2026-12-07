@@ -648,3 +648,373 @@ Plain Fence A
   LICENSE: OGA-BY 3.0
   DETAILS: Original by Eliza Wyatt.
 ```
+
+
+# Figuren (assets/lpc/figur/, gebaut mit werkzeuge/lpc_figuren.py)
+Zusätzliche Künstler u. a.: Stephen Challener (Redshrike), Durrani, BenCreating. Originale Angaben:
+
+## Characters/Credits.txt
+
+
+Adult Head - Feminine
+-------------------
+  ARTIST(S): Stephen Challener (Redshrike), Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Stephen Challener. Edited to be smaller and recolored by Eliza Wyatt. Expressions by Eliza Wyatt.
+
+Adult Head - Masculine
+-------------------
+  ARTIST(S): Stephen Challener (Redshrike), Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Stephen Challener. Edited to be smaller and recolored by Eliza Wyatt. Expressions by Eliza Wyatt.
+
+Adult Head - Elderly
+-------------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Body - Feminine, Thin
+-------------------
+  ARTIST(S): Stephen Challener (Redshrike), Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original design by Stephen Challener. Edits and recolors by Eliza Wyatt.
+  NOTES:
+	Idle Animation - Original static idle by Stephen Challener. Animated idle by Eliza Wyatt.
+	Walking Animation - Original by Stephen Challener. Edited by Eliza Wyatt.
+	Running Animation - Original by Eliza Wyatt.
+	Jumping Animation - Original by Durrani. Edited and recolored by Eliza Wyatt and BenCreating.
+	Climbing Animation - Original by Eliza Wyatt.
+	Emote Frames - Original by Eliza Wyatt.
+	Sitting Frames - Original by Eliza Wyatt.
+	Combat 1h (Idle, Slash, Halfslash, Backslash) - Original by Eliza Wyatt.
+	Legacy Swing - Original by Stephen Challener. Edited by Eliza Wyatt.
+
+Body - Masculine, Thin
+-------------------
+  ARTIST(S): Stephen Challener (Redshrike), Durrani, Eliza Wyatt (DeathsDarling), BenCreating
+  SOURCE: https://opengameart.org/content/liberated-pixel-cup-lpc-base-assets-sprites-map-tiles
+  SOURCE: https://opengameart.org/content/lpc-jump-expanded
+  LICENSE: OGA-BY 3.0
+  DETAILS: Originally the Feminine, Thin body by Stephen Challener. Altered by Eliza Wyatt. Edits and recolors by Eliza Wyatt.
+  NOTES:
+	Idle Animation - Original static idle by Stephen Challener. Animated idle by Eliza Wyatt.
+	Walking Animation - Original by Stephen Challener. Edited by Eliza Wyatt.
+	Running Animation - Original by Eliza Wyatt.
+	Jumping Animation - Original by Durrani. Edited and recolored by Eliza Wyatt and BenCreating.
+	Climbing Animation - Original by Eliza Wyatt.
+	Emote Frames - Original by Eliza Wyatt
+	Sitting Frames - Original by Eliza Wyatt
+	Combat 1h (Idle, Slash, Halfslash, Backslash) - Original by Eliza Wyatt.
+	Legacy Swing - Original by Stephen Challener. Edited by Eliza Wyatt.
+
+Wings 01 - Feathered Wings
+-------------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt. Made to animate with the LPC body by Redshrike.
+## Characters/Hair/Credits.txt
+
+All hair is based on the LPC body, by Stephen Challener (Redshrike).
+
+
+Medium 01 - Page
+--------------
+  ARTIST(S): Johannes Sjölund (Wulax), Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-medieval-fantasy-character-sprites
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Johannes Sjölund. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 02 - Curly
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Medium 03 - Idol
+--------------
+  ARTIST(S): Thecilekli, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-korean-idol-hairstyle-male-with-12-colors
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by Thecilekli. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 04 - Bangs & Bun
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 05 - Cornrows
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 06 - Dreadlocks
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original "Short Dreadlocks" CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 07 - Bob, Side Part
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by Thecilekli. Touchups by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 08 - Bob, Bangs
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 09 - Twists
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Medium 10 - Twists, Fade
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Short 01 - Buzzcut
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Short 02 - Parted
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Short 03 - Curly
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Short 04 - Cowlick
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Short 05 - Natural
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Short 06 - Balding
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Short 07 - Flat Top
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+
+Short 08 - Flat Top, Fade
+--------------
+  ARTIST(S): BlueCarrot16, Eliza Wyatt (DeathsDarling)
+  SOURCE: https://opengameart.org/content/lpc-hair
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original CC0 by BlueCarrot16. Edited, animated, and recolored by Eliza Wyatt.
+## Characters/Clothing/Credits.txt
+
+All clothing is based on the original LPC body and animations, which were designed by Stephen Challener (Redshrike) and expanded by Eliza Wyatt (DeathsDarling), Durrani, and BenCreating.
+
+
+--- Accessories ---
+
+Neckwear 01 - Bowtie
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+
+
+--- TORSO ---
+
+Shirt 01 - Longsleeve Shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 02 - V-neck Longsleeve Shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 03 - Scoop Longsleeve Shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 04 - T-shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 05 - V-neck T-shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 06 - Scoop T-shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 07 - Buttoned Longsleeve Shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 08 - Buttoned T-shirt
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shirt 09 - Polo
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+
+
+--- TORSO 2 ---
+
+Accessory 01 - Suspenders
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Sweater 01 - Cardigan
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+
+
+--- LEGS ---
+
+Pants 01 - Hose
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Pants 02 - Leggings
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Pants 03 - Pants
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Pants 04 - Cuffed Pants
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Pants 05 - Overalls
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shorts 01 - Shorts
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shorts 02 - Short Shorts
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+
+
+--- FEET ---
+
+Shoes 01 - Shoes
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Shoes 02 - Boots
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Socks 01 - Ankle Socks
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+Socks 02 - High Socks
+--------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+## Characters/Head Accessories/Credits.txt
+
+Glasses, Halfmoon Glasses
+-------------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+
+
+Helms 1-6 (Bascinet, Normal, Chainmail Hood, Kettle Helm, Morion, & Associated Plumage)
+-------------------
+  ARTIST(S): Eliza Wyatt (DeathsDarling)
+  LICENSE: OGA-BY 3.0
+  DETAILS: Original by Eliza Wyatt.
+## Characters/Props (Schwert „Arming Sword“)
+Aus „LPC Revised“ (github.com/ElizaWy/LPC), dort ohne eigene Angabe; Lizenz und Namensnennung wie oben (Eliza Wyatt und LPC-Mitwirkende).

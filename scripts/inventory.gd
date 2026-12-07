@@ -299,7 +299,7 @@ func _draw_hero(c: Vector2) -> void:
 	var fh: float = tx.get_height()
 	var sc: float = floorf(170.0 / fh)
 	var tt: float = Time.get_ticks_msec() / 1000.0
-	var w: float = sin(tt * 3.4)
+	var w: float = 0.0
 	# Sockel: Lichtkreis und Runenring
 	for i in 6:
 		var k := float(i) / 6.0

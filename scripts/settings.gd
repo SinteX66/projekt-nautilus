@@ -16,7 +16,7 @@ static var values := {
 	"hint": true,        # Perfekt-Block-Hinweis
 	"numbers": true,     # Schadenszahlen
 	"day": 1,            # Tageslänge (Index in Data.DAY_LENGTHS)
-	"bob": true,         # Figuren wippen im Stand
+	"idle_anim": false,  # Figuren atmen im Stand (leichte Bewegung)
 }
 
 
@@ -40,7 +40,7 @@ static func get_v(k: String):
 
 
 static func get_bob() -> bool:
-	return bool(values["bob"])
+	return bool(values.get("idle_anim", false))
 
 
 static func day_length() -> float:
