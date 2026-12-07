@@ -384,9 +384,80 @@ func _to(pos: Vector2, s: String, sz: int, col: Color, align: int = HORIZONTAL_A
 
 
 func _panel(r: Rect2) -> void:
+	# dunkler Grund mit sanftem Verlauf nach unten
 	draw_rect(r, BG)
+	draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.35)), Color(1, 1, 1, 0.035))
+	draw_rect(Rect2(r.position + Vector2(0, r.size.y - 10), Vector2(r.size.x, 10)), Color(0, 0, 0, 0.25))
+	_frame(r)
+
+
+# Goldrahmen: äußere Linie, innere feine Linie und kleine Rauten in den Ecken
+func _frame(r: Rect2) -> void:
 	draw_rect(r, GOLD, false, 1.5)
 	draw_rect(r.grow(-4), Color(GOLD, 0.3), false, 1.0)
+	for c in [r.position, Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), r.end]:
+		var sx: float = 1.0 if c.x == r.position.x else -1.0
+		var sy: float = 1.0 if c.y == r.position.y else -1.0
+		var d: Vector2 = c + Vector2(-3.0 * sx, -3.0 * sy)
+		draw_colored_polygon(PackedVector2Array([d + Vector2(0, -4), d + Vector2(4, 0), d + Vector2(0, 4), d + Vector2(-4, 0)]), GOLD)
+
+
+# Kreisrunde Anzeige mit Ring, Porträt-Medaillon
+func _medallion(c: Vector2, rad: float, tex: Texture2D) -> void:
+	draw_circle(c, rad + 3.0, Color(0.05, 0.04, 0.03, 0.95))
+	if tex != null:
+		# erstes Bild der Figur, oben ausgeschnitten (Kopf und Schultern)
+		var frames: float = float(Data.PLAYER["sprite"][1])
+		var fw: float = tex.get_width() / frames
+		var fh: float = tex.get_height()
+		var side: float = minf(fw, fh)
+		var src := Rect2(0, 0, side, side)
+		draw_texture_rect_region(tex, Rect2(c - Vector2(rad, rad), Vector2(rad * 2, rad * 2)), src)
+	draw_arc(c, rad + 2.0, 0, TAU, 48, GOLD, 3.0)
+	draw_arc(c, rad + 6.0, 0, TAU, 48, Color(GOLD, 0.35), 1.0)
+
+
+# Balken mit Glanz oben, wie auf den Referenzbildern
+func _gbar(r: Rect2, frac: float, col: Color, label: String) -> void:
+	draw_rect(r, Color(0.02, 0.02, 0.03, 0.92))
+	var w: float = r.size.x * clampf(frac, 0.0, 1.0)
+	if w > 0.0:
+		draw_rect(Rect2(r.position, Vector2(w, r.size.y)), col)
+		draw_rect(Rect2(r.position, Vector2(w, r.size.y * 0.45)), Color(1, 1, 1, 0.16))
+	draw_rect(r, Color(GOLD, 0.55), false, 1.0)
+	_to(r.position + Vector2(0, r.size.y - 3), label, int(r.size.y) - 2, TXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+
+# Rundes Radar oben rechts: Held in der Mitte, Dorfbewohner blau, Monster rot
+func _draw_minimap(vs: Vector2, p) -> void:
+	var c := Vector2(vs.x - 96.0, 96.0)
+	var rad := 70.0
+	var range_px := 900.0
+	draw_circle(c, rad + 4.0, Color(0.03, 0.03, 0.04, 0.95))
+	draw_circle(c, rad, Color(0.1, 0.16, 0.1, 0.95))
+	# Ringe
+	draw_arc(c, rad * 0.5, 0, TAU, 32, Color(GOLD, 0.15), 1.0)
+	draw_arc(c, rad * 0.98, 0, TAU, 48, Color(GOLD, 0.7), 2.0)
+	draw_string(font, c + Vector2(-5, -rad + 12), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 12, Color(1, 0.88, 0.55))
+	var k := rad / range_px
+	for e in main.get_tree().get_nodes_in_group("enemies"):
+		var d: Vector2 = (e.position - p.position) * k
+		if d.length() < rad - 4.0 and e.hp > 0.0:
+			draw_circle(c + d, 2.2, Color(0.95, 0.25, 0.2))
+	for n in main.get_tree().get_nodes_in_group("npcs"):
+		if not n.visible:
+			continue
+		var d2: Vector2 = (n.position - p.position) * k
+		if d2.length() < rad - 4.0:
+			draw_circle(c + d2, 2.2, Color(0.5, 0.75, 1.0))
+	for w in main.world.waystones:
+		var d3: Vector2 = (w.position - p.position) * k
+		if d3.length() < rad - 4.0:
+			draw_rect(Rect2(c + d3 - Vector2(2, 2), Vector2(4, 4)), Color(0.7, 0.9, 1.0))
+	draw_circle(c, 3.5, Color(1, 1, 1))
+	draw_circle(c, 2.0, Color(0.85, 0.2, 0.2))
+	# Blickrichtung
+	draw_line(c, c + p.facing * 12.0, Color(1, 1, 1, 0.9), 1.5)
 
 
 func _bar(r: Rect2, frac: float, col: Color, label: String = "") -> void:
@@ -420,6 +491,7 @@ func _draw() -> void:
 			draw_rect(Rect2(0, 0, w, vs.y), c)
 			draw_rect(Rect2(vs.x - w, 0, w, vs.y), c)
 	_draw_player_panel(p)
+	_draw_minimap(vs, p)
 	_draw_ability_bar(vs, p)
 	_draw_village(vs)
 	_draw_log(vs)
@@ -464,12 +536,26 @@ func _draw() -> void:
 
 
 func _draw_player_panel(p) -> void:
-	_panel(Rect2(14, 14, 340, 152))
-	_t(Vector2(28, 40), p.display_name, 17, TXT)
-	_t(Vector2(28, 40), "Stufe %d" % p.level, 15, GOLD, HORIZONTAL_ALIGNMENT_RIGHT, 312)
-	_bar(Rect2(28, 50, 312, 16), p.hp / p.max_hp, Color(0.6, 0.13, 0.12), "LP  %d / %d" % [ceil(p.hp), p.max_hp])
-	_bar(Rect2(28, 71, 312, 13), p.st / p.max_st, Color(0.62, 0.56, 0.22), "Ausdauer")
-	_bar(Rect2(28, 89, 312, 6), p.xp / p.xp_needed(), Color(0.5, 0.4, 0.78))
+	var r := Rect2(14, 14, 350, 150)
+	_panel(r)
+	# Porträt links, Name und Stufe rechts davon
+	var pc := Vector2(r.position.x + 52, r.position.y + 56)
+	var tex: Texture2D = p.look_texture() if p.has_method("look_texture") else null
+	_medallion(pc, 38.0, tex)
+	# Stufen-Abzeichen
+	var badge := pc + Vector2(30, 30)
+	draw_circle(badge, 14.0, Color(0.08, 0.07, 0.06))
+	draw_arc(badge, 13.0, 0, TAU, 32, GOLD, 2.0)
+	_to(badge + Vector2(-12, 5), str(p.level), 13, Color(1, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 24)
+	_to(Vector2(r.position.x + 104, r.position.y + 30), p.display_name, 17, Color(1, 0.92, 0.7))
+	_to(Vector2(r.position.x + 104, r.position.y + 46), main.zone_name(), 11, DIM)
+	# Balken
+	var bx := r.position.x + 104.0
+	var bw := r.size.x - 104.0 - 16.0
+	_gbar(Rect2(bx, r.position.y + 56, bw, 18), p.hp / p.max_hp, Color(0.72, 0.16, 0.14), "LP  %d / %d" % [ceil(p.hp), p.max_hp])
+	_gbar(Rect2(bx, r.position.y + 78, bw, 16), p.st / p.max_st, Color(0.78, 0.66, 0.2), "Ausdauer  %d / %d" % [ceil(p.st), p.max_st])
+	_gbar(Rect2(bx, r.position.y + 98, bw, 12), p.xp / p.xp_needed(), Color(0.45, 0.36, 0.82), "EP  %d / %d" % [p.xp, p.xp_needed()])
+	# Statuszeile unten: Effekte, Uhrzeit, Tränke, Gold
 	var fx := []
 	if p.riposte_t > 0.0:
 		fx.append(["Konter bereit!", Color(1, 0.85, 0.4)])
@@ -479,19 +565,15 @@ func _draw_player_panel(p) -> void:
 		fx.append(["Monster: mehr Wuchtangriffe", Color(1, 0.45, 0.4)])
 	if main.adapt_feint > 0.01:
 		fx.append(["Monster: täuschen an", Color(1, 0.45, 0.4)])
-	if fx.is_empty():
-		fx.append(["EP %d / %d" % [p.xp, p.xp_needed()], DIM])
-	var x := 28.0
-	for e in fx:
-		_t(Vector2(x, 114), e[0], 12, e[1])
-		x += font.get_string_size(e[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 16.0
 	var clock := ""
 	if main.view3d != null:
-		clock = "   ·   %s Uhr%s" % [main.view3d.clock_text(), "  (Nacht)" if main.view3d.is_night() else ""]
-	_t(Vector2(28, 134), main.zone_name() + clock, 12, DIM)
-	var pc: int = p.potion_count()
-	_t(Vector2(28, 154), "Heiltränke: %d  (Q)" % pc, 12, Color(0.55, 0.95, 0.6) if pc > 0 else DIM)
-	_t(Vector2(28, 154), "%d Gold" % p.gold, 12, Color(1, 0.85, 0.3), HORIZONTAL_ALIGNMENT_RIGHT, 312)
+		clock = "%s Uhr%s" % [main.view3d.clock_text(), "  (Nacht)" if main.view3d.is_night() else ""]
+	var pc_n: int = p.potion_count()
+	var line := clock + "   ·   Tränke %d (Q)" % pc_n
+	_t(Vector2(r.position.x + 14, r.position.y + 136), line, 12, Color(0.55, 0.95, 0.6) if pc_n > 0 else DIM)
+	_t(Vector2(r.position.x + 14, r.position.y + 136), "%d Gold" % p.gold, 12, Color(1, 0.85, 0.3), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 28)
+	if fx.size() > 0:
+		_t(Vector2(r.position.x + 14, r.position.y + 150 + 0), fx[0][0], 11, fx[0][1])
 
 
 # Fähigkeiten-Leiste unten in der Mitte: untere Reihe 1–4 (Waffe, Rasse, Beruf),
@@ -550,7 +632,7 @@ func _draw_village(vs: Vector2) -> void:
 	var all_npcs: Array = st.villagers() if st != null else get_tree().get_nodes_in_group("npcs")
 	var npcs = all_npcs.slice(0, 6)
 	var h := 66.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
-	var r := Rect2(vs.x - 374, 14, 360, h)
+	var r := Rect2(vs.x - 374, 186, 360, h)
 	_panel(r)
 	_t(r.position + Vector2(14, 24), "Dorf Morgenrot", 15, GOLD)
 	_t(r.position + Vector2(14, 24), "Holz %d   ·   Nahrung %d" % [main.village["holz"], main.village["nahrung"]], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, 332)
