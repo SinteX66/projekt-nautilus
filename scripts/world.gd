@@ -153,12 +153,18 @@ func _height_gen(gx: float, gy: float) -> float:
 	var e: float = gen.elevation(gx, gy)
 	if e < 0.0:
 		return clampf(e * 5.0, -1.1, -0.35)
+	var rv: float = gen.river(gx, gy, e, 1.6)
 	# Hügel: kleine Erhebungen alle paar Dutzend Meter, im Hochland stärker
 	var hill := n_hill.get_noise_2d(gx, gy) * 0.5 + 0.5
 	var amp := clampf(e * 11.0, 0.5, 5.5) * smoothstep(0.0, 0.03, e)
 	var t := e / H_BAND + hill * amp
 	var f := floorf(t) + smoothstep(0.86, 1.0, t - floorf(t))
-	return 0.12 + f * H_STEP
+	var h := 0.12 + f * H_STEP
+	if rv > 0.0:
+		# Flussbett: eingegraben, Ufer sanft
+		var bed := floorf(e / H_BAND) * H_STEP - 0.25
+		h = lerpf(h, bed, smoothstep(0.0, 0.6, rv))
+	return h
 
 
 # Höhe ohne Zwischenspeicher (Dorf wird eingeebnet)

@@ -225,7 +225,7 @@ void fragment() {
 }
 """
 # Material je Landschaft: 0 Gras, 1 Erde/Sand, 2 Fels, 3 Schnee, 4 Wasser
-const BIOME_MAT := [4, 4, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 3, 2, 2, 3]
+const BIOME_MAT := [4, 4, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 3, 2, 2, 3, 4]
 var ground_shader: Shader
 var chunk_nodes := {}   # Vector2i -> {"root", "tall": [], "deco": []}
 
@@ -657,7 +657,7 @@ func _particles(pos: Vector3, col: Color, amount: int, size: float, box: Vector3
 # ---------- Tag und Nacht ----------
 # Stimmungen: [Sonnenwinkel, Sonnenfarbe, Sonnenkraft, Himmel oben, Horizont, Umgebungslicht, Umgebungskraft, Nebelfarbe, Lampen]
 const MOODS := {
-	"nacht": [Vector3(-48, 35, 0), Color(0.62, 0.72, 1.0), 0.75, Color(0.03, 0.05, 0.12), Color(0.12, 0.16, 0.3), Color(0.32, 0.38, 0.62), 0.75, Color(0.14, 0.17, 0.28), 3.0],
+	"nacht": [Vector3(-48, 35, 0), Color(0.66, 0.76, 1.0), 0.95, Color(0.03, 0.05, 0.12), Color(0.12, 0.16, 0.3), Color(0.4, 0.46, 0.7), 1.05, Color(0.14, 0.17, 0.28), 3.0],
 	"morgen": [Vector3(-20, 70, 0), Color(1.0, 0.75, 0.6), 1.1, Color(0.25, 0.3, 0.55), Color(0.9, 0.65, 0.5), Color(0.45, 0.42, 0.55), 0.5, Color(0.55, 0.45, 0.5), 0.8],
 	"tag": [Vector3(-52, -30, 0), Color(1.0, 0.95, 0.85), 1.5, Color(0.3, 0.45, 0.75), Color(0.7, 0.78, 0.85), Color(0.6, 0.65, 0.75), 0.6, Color(0.6, 0.66, 0.75), 0.0],
 	"abend": [Vector3(-18, -60, 0), Color(1.0, 0.62, 0.38), 1.3, Color(0.16, 0.14, 0.3), Color(0.85, 0.45, 0.3), Color(0.38, 0.33, 0.5), 0.55, Color(0.5, 0.36, 0.42), 2.2],
@@ -712,12 +712,12 @@ func apply_light() -> void:
 	sky_mat.sky_horizon_color = (ma[4] as Color).lerp(mb[4], k).lerp(Color(0.5, 0.15, 0.08), ember * 0.6)
 	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color.darkened(0.4)
 	env.ambient_light_color = (ma[5] as Color).lerp(mb[5], k).lerp(Color(0.4, 0.2, 0.18), ember * 0.5)
-	env.ambient_light_energy = lerpf(ma[6], mb[6], k) * (1.0 - gloom * 0.45)
+	env.ambient_light_energy = lerpf(ma[6], mb[6], k) * (1.0 - gloom * (0.2 if is_night() else 0.45))
 	var fogc: Color = (ma[7] as Color).lerp(mb[7], k)
 	fogc = fogc.lerp(Color(0.08, 0.12, 0.1), gloom * 0.7).lerp(Color(0.45, 0.16, 0.1), ember * 0.7)
 	env.fog_light_color = fogc
 	env.volumetric_fog_albedo = fogc.lightened(0.3)
-	env.volumetric_fog_density = 0.003 + gloom * 0.012
+	env.volumetric_fog_density = (0.003 + gloom * 0.008) * (0.5 if is_night() else 1.0)
 	var lamp: float = lerpf(ma[8], mb[8], k)
 	for l in night_lights:
 		l.light_energy = lamp

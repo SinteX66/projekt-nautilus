@@ -11,16 +11,16 @@ const H := 12288            # Höhe in Feldern    (≈ 24 km)
 
 # Landschaften
 enum {TIEFSEE, MEER, STRAND, WIESE, WALD, DUNKELWALD, SUMPF, STEPPE, WUESTE, DSCHUNGEL,
-	TAIGA, TUNDRA, SCHNEE, GEBIRGE, GIPFEL, EIS}
+	TAIGA, TUNDRA, SCHNEE, GEBIRGE, GIPFEL, EIS, FLUSS}
 
 const NAMES := ["Tiefsee", "Meer", "Strand", "Wiese", "Wald", "Dunkelwald", "Sumpf", "Steppe", "Wüste",
-	"Dschungel", "Taiga", "Tundra", "Schnee", "Gebirge", "Gipfel", "Packeis"]
+	"Dschungel", "Taiga", "Tundra", "Schnee", "Gebirge", "Gipfel", "Packeis", "Fluss"]
 const COLORS := [Color8(22, 44, 86), Color8(38, 78, 128), Color8(214, 198, 140), Color8(110, 160, 72),
 	Color8(52, 112, 52), Color8(30, 70, 42), Color8(70, 92, 60), Color8(176, 168, 98), Color8(222, 192, 120),
 	Color8(40, 128, 56), Color8(58, 96, 78), Color8(150, 160, 130), Color8(236, 240, 244), Color8(118, 108, 100),
-	Color8(210, 210, 214), Color8(196, 222, 236)]
+	Color8(210, 210, 214), Color8(196, 222, 236), Color8(78, 140, 196)]
 # kann man darauf laufen?
-const WALKABLE := [false, false, true, true, true, true, true, true, true, true, true, true, true, true, false, true]
+const WALKABLE := [false, false, true, true, true, true, true, true, true, true, true, true, true, true, false, true, true]
 
 var world_seed := 0
 var n_cont: FastNoiseLite     # Kontinente
@@ -29,17 +29,19 @@ var n_warp: FastNoiseLite     # verbiegt die Formen, damit sie natürlich wirken
 var n_temp: FastNoiseLite
 var n_moist: FastNoiseLite
 var n_ridge: FastNoiseLite    # Gebirgsketten
+var n_river: FastNoiseLite    # Flüsse (schmale Linien, wo das Rauschen 0 ist)
 
 
 func _init(s: int) -> void:
 	world_seed = s
-	n_cont = _noise(s, 1.0 / 1800.0, 6, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
+	n_cont = _noise(s, 1.0 / 2700.0, 6, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 	n_detail = _noise(s + 11, 1.0 / 200.0, 4, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 	n_warp = _noise(s + 23, 1.0 / 1300.0, 2, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 	n_temp = _noise(s + 37, 1.0 / 1500.0, 3, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 	n_moist = _noise(s + 51, 1.0 / 900.0, 4, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 	n_ridge = _noise(s + 67, 1.0 / 950.0, 4, FastNoiseLite.TYPE_SIMPLEX)
 	n_ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	n_river = _noise(s + 79, 1.0 / 620.0, 2, FastNoiseLite.TYPE_SIMPLEX_SMOOTH)
 
 
 static func _noise(s: int, freq: float, octaves: int, kind: int) -> FastNoiseLite:
@@ -120,7 +122,20 @@ func biome(tx: int, ty: int) -> int:
 	var x := float(tx)
 	var y := float(ty)
 	var e := elevation(x, y)
-	return biome_from(e, temperature(x, y, e), moisture(x, y))
+	var t := temperature(x, y, e)
+	if river(x, y, e) > 0.0 and t > -0.62:
+		return FLUSS
+	return biome_from(e, t, moisture(x, y))
+
+
+# Fluss-Stärke (0 = kein Fluss, 1 = Flussmitte). Flüsse werden zum Meer hin breiter.
+func river(x: float, y: float, e: float, wide: float = 1.0) -> float:
+	if e < 0.02 or e > 0.44:
+		return 0.0
+	var wx := x + n_warp.get_noise_2d(y, x) * 120.0
+	var r := absf(n_river.get_noise_2d(wx, y))
+	var width := lerpf(0.014, 0.006, clampf((e - 0.02) / 0.35, 0.0, 1.0)) * wide
+	return clampf(1.0 - r / width, 0.0, 1.0)
 
 
 # Landschaft an einem Punkt in Pixeln
@@ -138,7 +153,10 @@ func overview(step: int) -> Image:
 			var tx := px * step
 			var ty := py * step
 			var e := elevation(tx, ty)
-			var b := biome_from(e, temperature(tx, ty, e), moisture(tx, ty))
+			var tt := temperature(tx, ty, e)
+			var b := biome_from(e, tt, moisture(tx, ty))
+			if tt > -0.62 and river(tx, ty, e, 3.5) > 0.0:
+				b = FLUSS
 			var c: Color = COLORS[b]
 			# leichte Schattierung nach Höhe, damit Berge plastisch wirken
 			if e > 0.0:

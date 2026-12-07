@@ -72,7 +72,7 @@ func _ready() -> void:
 	add_child(sound)
 	world = World.new()
 	add_child(world)
-	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args())
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args()) and not ("--land" in OS.get_cmdline_user_args())
 	var seed_val := 1
 	if use_save:
 		seed_val = Save.peek_seed()
@@ -1383,7 +1383,10 @@ func _run_land_shots() -> void:
 	player.max_hp = 2000.0
 	player.hp = 2000.0
 	var vis := 0
-	for bset in [[WorldGenRef.WALD], [WorldGenRef.DUNKELWALD], [WorldGenRef.WUESTE], [WorldGenRef.TAIGA], [WorldGenRef.SCHNEE], [WorldGenRef.SUMPF], [WorldGenRef.DSCHUNGEL], [WorldGenRef.GEBIRGE], [WorldGenRef.STRAND], [WorldGenRef.STEPPE]]:
+	var biomes := [[WorldGenRef.WALD], [WorldGenRef.DUNKELWALD], [WorldGenRef.WUESTE], [WorldGenRef.TAIGA], [WorldGenRef.SCHNEE], [WorldGenRef.SUMPF], [WorldGenRef.DSCHUNGEL], [WorldGenRef.GEBIRGE], [WorldGenRef.STRAND], [WorldGenRef.STEPPE], [WorldGenRef.FLUSS]]
+	if "--night" in OS.get_cmdline_user_args():
+		biomes = []
+	for bset in biomes:
 		var bp := _find_biome(bset)
 		if bp == Vector2.INF:
 			continue
@@ -1394,6 +1397,8 @@ func _run_land_shots() -> void:
 		await _shot("L%02d_%s" % [vis, world.biome_name(bp)])
 	# Orte suchen
 	var want := {"ruine": true, "lager": true, "schrein": true, "truhe": true}
+	if "--night" in OS.get_cmdline_user_args():
+		want.clear()
 	for t in 60:
 		if want.is_empty():
 			break
@@ -1412,6 +1417,11 @@ func _run_land_shots() -> void:
 	_clear_enemies_near(player.position, 3000.0)
 	await get_tree().create_timer(1.5).timeout
 	await _shot("N_nacht_wald")
+	print("Nacht: sun ", view3d.sun.light_energy, " amb ", view3d.env.ambient_light_energy, " ", view3d.env.ambient_light_color, " vf ", view3d.env.volumetric_fog_density, " gloom ", view3d.gloom_cur)
+	teleport(world.camp_pos + Vector2(-300, 300))
+	await get_tree().create_timer(1.0).timeout
+	await _shot("N_nacht_dorf")
+	print("Nacht Dorf: sun ", view3d.sun.light_energy, " amb ", view3d.env.ambient_light_energy)
 	get_tree().quit()
 
 
