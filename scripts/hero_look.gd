@@ -153,3 +153,46 @@ static func texture(race: String, l: Dictionary) -> Texture2D:
 		else:
 			_cache[k] = ImageTexture.create_from_image(im)
 	return _cache[k]
+
+
+
+# ---------- Figuren von PixelLab (assets/pixellab/<volk>_<m|w>/<richtung>.png) ----------
+const DIRS := ["south", "east", "north", "west"]
+static var _dir_cache := {}
+
+
+# Gibt {"south": Texture2D, …, "foot": Pixel von oben bis zu den Füßen, "h": Bildhöhe} zurück,
+# oder ein leeres Wörterbuch, wenn es für dieses Volk noch keine Bilder gibt.
+static func dir_textures(race: String, gender: String) -> Dictionary:
+	var k := race + "_" + gender
+	if _dir_cache.has(k):
+		return _dir_cache[k]
+	var out := {}
+	var foot := 0
+	var hgt := 0
+	for d in DIRS:
+		var path := "res://assets/pixellab/%s/%s.png" % [k, d]
+		var im: Image = null
+		var abs_path := ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(abs_path):
+			im = Image.load_from_file(abs_path)
+		elif ResourceLoader.exists(path):
+			var tx: Texture2D = load(path)
+			im = tx.get_image()
+		if im == null:
+			_dir_cache[k] = {}
+			return {}
+		var used := im.get_used_rect()
+		foot = maxi(foot, used.end.y)
+		hgt = im.get_height()
+		out[d] = ImageTexture.create_from_image(im)
+	out["foot"] = foot
+	out["h"] = hgt
+	_dir_cache[k] = out
+	return out
+
+
+static func dir_name(face: Vector2) -> String:
+	if absf(face.y) > absf(face.x) * 1.2:
+		return "south" if face.y > 0.0 else "north"
+	return "east" if face.x >= 0.0 else "west"

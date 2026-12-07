@@ -821,7 +821,23 @@ func _sync_bodies() -> void:
 			var g := glow_spr(s, look[0] + "_glow", 6.0)
 			bodies[id] = {"spr": s, "glow": g, "h": s.texture.get_height() * s.pixel_size if s.texture else 1.5, "last": n.position, "walk": 0.0}
 		var b: Dictionary = bodies[id]
-		if n == main.player and b.get("look", "") != n.look_key():
+		if (n == main.player or n.is_in_group("npcs")) and "race" in n and b.get("dirkey", "") != _dir_key(n):
+			b["dirkey"] = _dir_key(n)
+			var dt: Dictionary = HeroLook.dir_textures(str(n.race), _gender_of(n))
+			b["dirs"] = dt
+			if not dt.is_empty():
+				var ds: Sprite3D = b["spr"]
+				ds.hframes = 1
+				ds.frame = 0
+				ds.flip_h = false
+				ds.texture = dt["south"]
+				ds.offset = Vector2(0, float(dt["h"]) / 2.0 - (float(dt["h"]) - float(dt["foot"])))
+				ds.pixel_size = PX * PL_SCALE * (0.62 if n.is_in_group("npcs") and n.is_child() else 1.0)
+				b["h"] = float(dt["foot"]) * ds.pixel_size
+				b["look"] = n.look_key()
+		if not (b.get("dirs", {}) as Dictionary).is_empty():
+			pass
+		elif n == main.player and b.get("look", "") != n.look_key():
 			# Aussehen gewechselt (Charakter-Editor): neues Bild zusammensetzen
 			b["look"] = n.look_key()
 			(b["spr"] as Sprite3D).texture = n.look_texture()
@@ -851,10 +867,25 @@ func _sync_bodies() -> void:
 			bodies.erase(id)
 
 
+const PL_SCALE := 0.95   # Größe der PixelLab-Figuren
+
+
+func _dir_key(n) -> String:
+	var kid: bool = n.is_in_group("npcs") and n.is_child()
+	return str(n.race) + "_" + _gender_of(n) + ("k" if kid else "")
+
+
+func _gender_of(n) -> String:
+	if n == main.player:
+		return str(n.look.get("gender", "m"))
+	return str(n.gender) if "gender" in n else "m"
+
+
 func _update_body(n, b: Dictionary) -> void:
 	var s: Sprite3D = b["spr"]
 	var pos: Vector2 = n.position
 	var moved: float = pos.distance_to(b["last"])
+	var step: Vector2 = pos - (b["last"] as Vector2)
 	b["last"] = pos
 	s.position = to3(pos)
 	var face := Vector2.RIGHT
@@ -862,7 +893,12 @@ func _update_body(n, b: Dictionary) -> void:
 		face = n.facing
 	elif "face" in n:
 		face = n.face
-	if absf(face.x) > 0.15:
+	var dirs: Dictionary = b.get("dirs", {})
+	if not dirs.is_empty():
+		# Figur in 4 Richtungen: Bild nach Blick- oder Laufrichtung wählen
+		var look_dir: Vector2 = step if moved > 0.4 and n != main.player else face
+		s.texture = dirs[HeroLook.dir_name(look_dir)]
+	elif absf(face.x) > 0.15:
 		s.flip_h = face.x < 0.0
 	# Laufen: Bilder wechseln
 	if moved > 0.4:
@@ -870,6 +906,7 @@ func _update_body(n, b: Dictionary) -> void:
 	var frames: int = s.hframes
 	if frames > 1:
 		s.frame = int(b["walk"]) % frames if moved > 0.4 else 0
+	var has_dirs: bool = not dirs.is_empty()
 	var col := Color(1, 1, 1)
 	var squash := 1.0
 	if n == main.player:
@@ -882,7 +919,7 @@ func _update_body(n, b: Dictionary) -> void:
 		if n.downed:
 			col = Color(0.4, 0.4, 0.45)
 			squash = 0.35
-		if n.atk_t >= 0.0 or n.ab.spin_t > 0.0:
+		if (n.atk_t >= 0.0 or n.ab.spin_t > 0.0) and not has_dirs:
 			s.frame = 2
 		if n.ab.stone_t > 0.0:
 			col = col * Color(0.85, 0.8, 0.75)
