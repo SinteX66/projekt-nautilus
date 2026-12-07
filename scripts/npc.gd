@@ -52,6 +52,10 @@ var sleeping := false
 var carry_res := ""      # was gerade getragen wird: holz / nahrung
 var job := ""            # aktuelle Arbeit: holz, beeren, feld, bauen
 var job_idx := -1
+var profs := {}          # Beruf -> [Stufe, Erfahrung] (Erfahrung bleibt beim Berufswechsel erhalten)
+var talents := {}        # Beruf -> Talent 0.7 … 1.4 (wie gut und gern jemand das macht)
+var fav := ""            # Lieblingsberuf
+var carry_extra := {}    # was zusätzlich getragen wird (z. B. Felle vom Jäger)
 var patrol_rounds := 0
 
 
@@ -65,10 +69,21 @@ func setup(m, r: String, n: String, pos: Vector2, g: String = "", years: float =
 	look = lk if not lk.is_empty() else HeroLook.random_look(gender)
 	look["gender"] = gender
 	look = HeroLook.sanitize(look)
+	for j in Data.JOBS:
+		talents[j] = snappedf(randf_range(0.7, 1.4), 0.01)
+	fav = Data.JOBS[randi() % Data.JOBS.size()]
+	if r != "kind":
+		talents[r] = maxf(float(talents[r]), 1.1)
 	set_role(r)
 
 
 func set_role(r: String) -> void:
+	# Berufserfahrung merken und die des neuen Berufs holen
+	if role != "" and role != "kind":
+		profs[role] = [prof_lvl, prof_xp]
+	var pl: Array = profs.get(r, [1, 0.0])
+	prof_lvl = int(pl[0])
+	prof_xp = float(pl[1])
 	role = r
 	max_hp = Data.ROLES[role]["hp"] + float(Data.ROLES[role]["hp_per_level"]) * (level - 1)
 	hp = max_hp
@@ -115,7 +130,9 @@ func hit_radius() -> float:
 	return RADIUS
 
 func work_speed() -> float:
-	return 1.0 + (prof_lvl - 1) * 0.12
+	# Werkzeug aus der Schmiede macht alle schneller
+	var tools: float = 1.25 if main != null and int(main.village.get("werkzeug", 0)) > 0 else 1.0
+	return (1.0 + (prof_lvl - 1) * 0.12) * tools * float(talents.get(role, 1.0))
 
 func move_speed() -> float:
 	return float(Data.ROLES[role]["speed"]) + level * 2.0
@@ -228,6 +245,9 @@ func _schedule(_delta: float) -> Array:
 func _drop_carry() -> void:
 	if carrying > 0 and carry_res != "":
 		main.village[carry_res] += carrying
+	for k in carry_extra:
+		main.village[k] += int(carry_extra[k])
+	carry_extra = {}
 	carrying = 0
 
 
@@ -284,6 +304,12 @@ func _pick_job() -> void:
 			job = "feld" if job_idx >= 0 else "beeren"
 		"baumeister":
 			job = "bauen" if st != null and st.has_project() else "holz"
+		"bergmann":
+			job = "stein"
+		"kraeuterkundige":
+			job = "kraeuter"
+		"schmied", "gerber", "wirt", "haendler":
+			job = "werk"
 		_:
 			job = "holz"
 
@@ -327,6 +353,19 @@ func _worker(delta: float) -> Vector2:
 						work_target = st.project_pos()
 						goal = work_target + Vector2.RIGHT.rotated(randf() * TAU) * 40.0
 						action = "geht zur Baustelle"
+					"stein":
+						work_target = main.world.mine_spots[randi() % main.world.mine_spots.size()]
+						goal = work_target + (main.world.storage_pos - work_target).normalized() * 30.0
+						action = "geht zum Steinbruch"
+					"kraeuter":
+						work_target = main.world.herb_spots[randi() % main.world.herb_spots.size()]
+						goal = work_target + Vector2(0, 18)
+						action = "sucht Kräuter"
+					"werk":
+						var wk: String = str(Data.ROLES[role]["workshop"])
+						work_target = st.door_of(wk) + Vector2(0, -30)
+						goal = st.door_of(wk) + Vector2(randf_range(-16, 16), 0)
+						action = "geht zur Arbeit (%s)" % Data.BUILD_NAMES[wk]
 				_go("to_work")
 		"to_work":
 			if _arrived(goal) or state_t > 25.0:
@@ -346,6 +385,26 @@ func _worker(delta: float) -> Vector2:
 					action = "erntet …" if st.fields[job_idx]["growth"] >= 1.0 else "bestellt das Feld …"
 				"bauen":
 					action = "baut %s …" % st.project_name()
+				"stein":
+					action = "bricht Stein …"
+				"kraeuter":
+					action = "sammelt Kräuter …"
+				"werk":
+					action = str(Data.WORKSHOPS[str(Data.ROLES[role]["workshop"])]["text"])
+			if job == "werk":
+				if state_t >= 4.0 / work_speed():
+					var wk2: String = str(Data.ROLES[role]["workshop"])
+					var res2: String = st.workshop_step(self, wk2)
+					if res2 == "":
+						action = "wartet auf Rohstoffe"
+						wait = 4.0
+						_go("rest")
+					else:
+						main.float_text(position + Vector2(0, -30), res2, Color(1.0, 0.88, 0.5), 12)
+						_gain_prof(0.8)
+						gain_xp(4.0)
+						state_t = 0.0
+				return Vector2.ZERO
 			if job == "bauen":
 				# Bauen: Schritt für Schritt, solange Holz da ist
 				if state_t >= 1.2 / work_speed():
@@ -356,8 +415,8 @@ func _worker(delta: float) -> Vector2:
 						gain_xp(10.0)
 						wait = 1.0
 						_go("rest")
-					elif res == "kein_holz":
-						action = "wartet auf Holz"
+					elif res.begins_with("fehlt:"):
+						action = "wartet auf %s" % Data.GOODS[res.substr(6)][0]
 						wait = 3.0
 						_go("rest")
 					else:
@@ -373,10 +432,22 @@ func _worker(delta: float) -> Vector2:
 						carry_res = "holz"
 						goods = "Holz"
 					"beeren":
-						carrying = 1 + int(prof_lvl / 3)
+						carrying = 2 + int(prof_lvl / 3)
 					"feld":
 						carrying = st.work_field(job_idx, self)
 						goods = "Getreide"
+					"stein":
+						carrying = 1 + int(prof_lvl / 3)
+						carry_res = "stein"
+						goods = "Stein"
+						# manchmal steckt Erz im Gestein
+						if randf() < 0.35 + prof_lvl * 0.03:
+							carry_extra = {"erz": 1}
+							goods = "Stein und Erz"
+					"kraeuter":
+						carrying = 1 + int(prof_lvl / 4)
+						carry_res = "kraeuter"
+						goods = "Kräuter"
 				if carrying <= 0:
 					_gain_prof(0.5)
 					gain_xp(3.0)
@@ -408,7 +479,12 @@ func _store() -> void:
 	if carrying <= 0:
 		return
 	main.village[carry_res] += carrying
-	main.float_text(position + Vector2(0, -30), "+%d %s" % [carrying, "Holz" if carry_res == "holz" else "Nahrung"], Color(0.8, 0.95, 0.6), 12)
+	var txt := "+%d %s" % [carrying, Data.GOODS[carry_res][0]]
+	for k in carry_extra:
+		main.village[k] += int(carry_extra[k])
+		txt += ", +%d %s" % [int(carry_extra[k]), Data.GOODS[k][0]]
+	carry_extra = {}
+	main.float_text(position + Vector2(0, -30), txt, Color(0.8, 0.95, 0.6), 12)
 	carrying = 0
 	_gain_prof(1.0)
 	gain_xp(6.0)
@@ -480,13 +556,14 @@ func _hunter(delta: float) -> Vector2:
 			if state_t > 2.5 and swing <= 0.0:
 				swing = 0.3
 			if state_t > 5.0:
-				carrying = 2 + int(prof_lvl / 3)
+				carrying = 3 + int(prof_lvl / 3)
 				carry_res = "nahrung"
+				carry_extra = {"fell": 1 + int(prof_lvl / 5)}
 				_gain_prof(1.0)
 				goal = main.world.storage_pos + Vector2(randf_range(-30, 30), 40)
 				_go("hunt_home")
 		"hunt_home":
-			action = "bringt Fleisch ins Dorf"
+			action = "bringt Fleisch und Felle ins Dorf"
 			if _arrived(goal) or state_t > 40.0:
 				_store()
 				_go("patrol")

@@ -25,6 +25,8 @@ const OVERVIEW_STEP := 32
 var obstacles := []      # [Position, Radius, Art]
 var chop_trees := []     # Bäume, die der Holzfäller fällt
 var bushes := []         # Beerensträucher für die Sammlerin
+var mine_spots := []     # Felsen im Steinbruch (Bergleute)
+var herb_spots := []     # Kräuterstellen (Kräuterkundige)
 var herbs := []          # Kräuter: [Position, Kraut-ID, Nachwachs-Zeit (0 = da)]
 var stations := {}       # Handwerk im Dorf: "alchemie"/"schmieden" -> Position
 var houses := []         # Rect2
@@ -122,6 +124,33 @@ func build(s: int = 1) -> void:
 		_add_obstacle(p, 16, "tree")
 	for i in 7:
 		bushes.append(Vector2(rng.randf_range(120, 480), rng.randf_range(1080, 2120)))
+	# Steinbruch und Kräuterstellen rund ums Dorf (fest aus dem Seed)
+	var quarry := Vector2.INF
+	for i in 60:
+		var q := camp_pos + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf_range(720.0, 950.0)
+		if bounds.has_point(q) and walkable(q) and absf(q.y - road_y(q.x)) > 120.0:
+			quarry = q
+			break
+	if quarry == Vector2.INF:
+		quarry = camp_pos + Vector2(-80, -720)
+	for i in 30:
+		if mine_spots.size() >= 5:
+			break
+		var mp := quarry + Vector2(rng.randf_range(-110, 110), rng.randf_range(-80, 80))
+		if _near_obstacle(mp, 40.0):
+			continue
+		mine_spots.append(mp)
+		_add_obstacle(mp, 18, "rock")
+	if mine_spots.is_empty():
+		mine_spots.append(quarry)
+	for i in 40:
+		if herb_spots.size() >= 6:
+			break
+		var hp := camp_pos + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf_range(300.0, 640.0)
+		if walkable(hp) and not _near_obstacle(hp, 30.0):
+			herb_spots.append(hp)
+	if herb_spots.is_empty():
+		herb_spots.append(camp_pos + Vector2(-200, 200))
 	# Handwerksplätze im Dorf
 	stations = {"alchemie": Vector2(300, 1430), "schmieden": Vector2(700, 1450)}
 	for stp in stations.values():

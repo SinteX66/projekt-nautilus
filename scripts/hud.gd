@@ -644,11 +644,27 @@ func _draw_village(vs: Vector2) -> void:
 	var st = main.settlement
 	var all_npcs: Array = st.villagers() if st != null else get_tree().get_nodes_in_group("npcs")
 	var npcs = all_npcs.slice(0, 6)
-	var h := 66.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
+	var h := 122.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
 	var r := Rect2(vs.x - 374, 186, 360, h)
 	_panel(r)
-	_t(r.position + Vector2(14, 24), "Dorf Morgenrot", 15, GOLD)
-	_t(r.position + Vector2(14, 24), "Holz %d   ·   Nahrung %d" % [main.village["holz"], main.village["nahrung"]], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, 332)
+	var title := "%s Morgenrot" % (st.tier_name() if st != null else "Dorf")
+	_t(r.position + Vector2(14, 24), title, 15, GOLD)
+	_t(r.position + Vector2(14, 24), "%d Gold" % int(main.village["gold"]), 13, Color(1.0, 0.85, 0.35), HORIZONTAL_ALIGNMENT_RIGHT, 332)
+	# Lager: alle Rohstoffe in zwei Zeilen
+	var gx := r.position.x + 14.0
+	var gy := r.position.y + 64.0
+	var k := 0
+	for g in Data.GOODS_ORDER:
+		if g == "gold":
+			continue
+		var cell := Vector2(gx + (k % 4) * 83.0, gy + floorf(k / 4.0) * 16.0)
+		draw_rect(Rect2(cell + Vector2(0, -8), Vector2(6, 6)), Data.GOODS[g][2])
+		_t(cell + Vector2(10, 0), "%s %d" % [Data.GOODS[g][0], int(main.village[g])], 11, TXT)
+		k += 1
+	if st != null and st.tier < Data.TIERS.size() - 1:
+		var miss: String = st.next_tier_missing()
+		var nt: String = str(Data.TIERS[st.tier + 1][0])
+		_t(Vector2(gx, gy + 34.0), ("Nächste Stufe %s: noch %s" % [nt, miss]) if miss != "" else ("Bereit für: %s" % nt), 11, Color(0.85, 0.8, 0.6))
 	if st != null:
 		var kids := 0
 		for n in all_npcs:
@@ -659,7 +675,7 @@ func _draw_village(vs: Vector2) -> void:
 		if st.has_project():
 			var pt: Dictionary = st.project_target()
 			_t(r.position + Vector2(14, 42), "Bau: %s %d %%" % [st.project_name(), int(float(pt.get("progress", 0.0)) * 100.0)], 11, Color(0.95, 0.85, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, 332)
-	var y := r.position.y + 64.0
+	var y := r.position.y + 120.0
 	for n in npcs:
 		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.role_name(), n.level, n.prof_name(), n.prof_lvl]
 		_t(Vector2(r.position.x + 14, y), s, 12, TXT)

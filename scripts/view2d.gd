@@ -746,6 +746,19 @@ func _props() -> void:
 				tall.append([sp, sp.texture.get_width() * 1.0, sp.texture.get_height() * 1.0])
 	for b in w.bushes:
 		spr(OBJ + "beerenbusch", b, 1.3)
+	# Steinbruch: große Felsen, Erzadern leuchten rötlich
+	for i in w.mine_spots.size():
+		var mp: Vector2 = w.mine_spots[i]
+		spr(OBJ + ("fels_gross" if i % 2 == 0 else "fels_hoch"), mp, 1.2)
+		_shadow(mp, 0.8, shadow_layer)
+		var ore := spr(OBJ + "fels_kiesel", mp + Vector2(22, 12), 1.0)
+		if ore != null:
+			ore.modulate = Color(1.35, 0.75, 0.45)
+		spr(OBJ + "fels_klein", mp + Vector2(-26, 14), 1.0)
+	for i in w.herb_spots.size():
+		var hp: Vector2 = w.herb_spots[i]
+		spr(OBJ + ("farn" if i % 2 == 0 else "blattpflanze%d" % (i % 3)), hp, 1.0)
+		spr(OBJ + "klee", hp + Vector2(16, 6), 1.0)
 	spr("alchemy", w.stations["alchemie"], OLD * 1.2)
 	spr("anvil", w.stations["schmieden"], OLD * 1.2)
 	for i in 18:
@@ -803,12 +816,79 @@ func _build_house(i: int, h: Dictionary) -> Dictionary:
 		node["site"] = site
 		return node
 	node["state"] = "fertig"
-	var n: String = HOUSES[i % HOUSES.size()]
+	var kind: String = str(h.get("kind", "haus"))
+	var n: String = HOUSES[i % HOUSES.size()] if kind == "haus" else "haus_c"
 	var hs := spr(OBJ + n, Vector2(r.get_center().x, r.end.y + 10.0), 1.0)
 	node["spr"] = hs
+	if kind != "haus":
+		node["extra"] = _workshop_deco(kind, Vector2(r.get_center().x, r.end.y + 10.0), r.size.x)
 	var l := _light(Vector2(r.get_center().x, r.end.y - 20.0), Color(1, 0.62, 0.3), 120.0, 0.6, true)
 	node["light"] = l
 	return node
+
+
+# Werkstatt: Schild mit Namen und passende Dinge vor der Tür
+func _workshop_deco(kind: String, base: Vector2, w: float) -> Node2D:
+	var root := Node2D.new()
+	root.y_sort_enabled = true
+	objs.add_child(root)
+	var right := base + Vector2(w * 0.5 + 14.0, 0)
+	match kind:
+		"schmiede":
+			spr("anvil", right + Vector2(0, 4), OLD * 1.0, root)
+			spr(OBJ + "feuerholz", right + Vector2(30, 2), 1.0, root)
+		"gerberei":
+			spr(OBJ + "fass", right, 1.0, root)
+			spr(OBJ + "heu", right + Vector2(34, 2), 1.0, root)
+		"gasthaus":
+			spr(OBJ + "fass", right, 1.0, root)
+			spr(OBJ + "fass", right + Vector2(24, 6), 1.0, root)
+			spr(OBJ + "laterne", base + Vector2(-w * 0.5 - 12.0, 2), 1.0, root)
+		"laden":
+			spr(OBJ + "kiste", right, 1.0, root)
+			spr(OBJ + "kiste", right + Vector2(26, 4), 1.0, root)
+			spr(OBJ + "fass", right + Vector2(10, -18), 1.0, root)
+	var sign := Painter.new()
+	sign.position = base + Vector2(0, -4)
+	sign.z_index = 2
+	var label: String = Data.BUILD_NAMES[kind]
+	sign.fn = func(cv: Node2D) -> void:
+		var font := ThemeDB.fallback_font
+		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		var rr := Rect2(Vector2(-tw / 2.0 - 6.0, -16.0), Vector2(tw + 12.0, 16.0))
+		cv.draw_rect(rr, Color(0.25, 0.16, 0.09, 0.95))
+		cv.draw_rect(rr, Color(0.75, 0.6, 0.3), false, 1.0)
+		cv.draw_string(font, Vector2(-tw / 2.0, -4.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.92, 0.7))
+	root.add_child(sign)
+	return root
+
+
+# Wege: von jeder Tür zum Lagerfeuer (erst gerade nach unten/oben, dann quer)
+var path_painter: Painter
+var path_count := -1
+
+
+func _draw_paths(cv: Node2D) -> void:
+	var st = main.settlement
+	if st == null:
+		return
+	var camp: Vector2 = main.world.camp_pos
+	var segs: Array = []
+	for i in st.houses.size():
+		if not st.houses[i]["built"]:
+			continue
+		var door: Vector2 = st.door_out(i)
+		var corner := Vector2(door.x, camp.y + (12.0 if door.y > camp.y else -12.0))
+		segs.append([door + Vector2(0, -10), corner])
+		segs.append([corner, camp])
+	segs.append([main.world.storage_pos, camp])
+	for sg in segs:
+		cv.draw_line(sg[0], sg[1], Color(0.42, 0.32, 0.2, 0.55), 26.0)
+	for sg in segs:
+		cv.draw_line(sg[0], sg[1], Color(0.62, 0.5, 0.34, 0.85), 18.0)
+	for sg in segs:
+		cv.draw_circle(sg[1], 13.0, Color(0.62, 0.5, 0.34, 0.85))
+	cv.draw_circle(camp, 70.0, Color(0.6, 0.48, 0.33, 0.7))
 
 
 # Boden und Betten im Haus (sichtbar, wenn das Dach ausgeblendet ist)
@@ -824,6 +904,9 @@ func _draw_house_inner(cv: Node2D, i: int) -> void:
 	else:
 		cv.draw_rect(r, Color(0.45, 0.32, 0.22))
 	if not h["built"]:
+		return
+	if str(h.get("kind", "haus")) != "haus":
+		cv.draw_rect(Rect2(r.get_center() + Vector2(-30, -10), Vector2(60, 24)), Color(0.42, 0.28, 0.18))
 		return
 	var wt: float = 10.0
 	var wc := Color(0.32, 0.22, 0.16)
@@ -865,13 +948,26 @@ func _sync_village(delta: float) -> void:
 	if st == null:
 		return
 	var inside: int = st.house_at(main.player.position)
+	var built_n := 0
+	for hh in st.houses:
+		if hh["built"]:
+			built_n += 1
+	if built_n != path_count:
+		path_count = built_n
+		if path_painter == null:
+			path_painter = Painter.new()
+			path_painter.z_index = -1
+			path_painter.fn = func(cv: Node2D) -> void: _draw_paths(cv)
+			floor_layer.add_child(path_painter)
+			floor_layer.move_child(path_painter, 0)
+		path_painter.queue_redraw()
 	for i in st.houses.size():
 		var h: Dictionary = st.houses[i]
 		var want := "fertig" if h["built"] else "bau"
 		var node: Dictionary = house_nodes.get(i, {})
 		if node.is_empty() or node["state"] != want:
 			if not node.is_empty():
-				for key in ["spr", "site", "inner"]:
+				for key in ["spr", "site", "inner", "extra"]:
 					if node.has(key) and node[key] != null:
 						(node[key] as Node).queue_free()
 				if node.has("light"):

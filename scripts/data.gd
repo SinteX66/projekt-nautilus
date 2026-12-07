@@ -72,6 +72,18 @@ const ROLES := {
 		"hp": 70.0, "hp_per_level": 8.0, "speed": 82.0, "resource": "nahrung", "goods": "Getreide"},
 	"baumeister": {"name": "Baumeister", "name_w": "Baumeisterin", "prof": "Bauen", "sprite": ["woodcutter", 2, 1.0], "cape": 2,
 		"hp": 80.0, "hp_per_level": 9.0, "speed": 85.0, "resource": "holz", "goods": "Holz"},
+	"bergmann": {"name": "Bergmann", "name_w": "Bergfrau", "prof": "Bergbau", "sprite": ["woodcutter", 2, 1.0], "cape": 3,
+		"hp": 85.0, "hp_per_level": 10.0, "speed": 80.0, "resource": "stein", "goods": "Stein"},
+	"kraeuterkundige": {"name": "Kräuterkundiger", "name_w": "Kräuterkundige", "prof": "Kräuterkunde", "sprite": ["gatherer", 2, 1.0], "cape": 1,
+		"hp": 65.0, "hp_per_level": 7.0, "speed": 88.0, "resource": "kraeuter", "goods": "Kräuter"},
+	"schmied": {"name": "Schmied", "name_w": "Schmiedin", "prof": "Schmieden", "sprite": ["woodcutter", 2, 1.0], "cape": 3,
+		"hp": 90.0, "hp_per_level": 10.0, "speed": 80.0, "resource": "werkzeug", "goods": "Werkzeug", "workshop": "schmiede"},
+	"gerber": {"name": "Gerber", "name_w": "Gerberin", "prof": "Gerben", "sprite": ["gatherer", 2, 1.0], "cape": 4,
+		"hp": 70.0, "hp_per_level": 8.0, "speed": 82.0, "resource": "leder", "goods": "Leder", "workshop": "gerberei"},
+	"wirt": {"name": "Wirt", "name_w": "Wirtin", "prof": "Bewirten", "sprite": ["gatherer", 2, 1.0], "cape": 6,
+		"hp": 70.0, "hp_per_level": 8.0, "speed": 82.0, "resource": "gold", "goods": "Gold", "workshop": "gasthaus"},
+	"haendler": {"name": "Händler", "name_w": "Händlerin", "prof": "Handel", "sprite": ["gatherer", 2, 1.0], "cape": 5,
+		"hp": 70.0, "hp_per_level": 8.0, "speed": 85.0, "resource": "gold", "goods": "Gold", "workshop": "laden"},
 	"kind": {"name": "Junge", "name_w": "Mädchen", "prof": "Spielen", "sprite": ["gatherer", 2, 1.0], "cape": 5,
 		"hp": 30.0, "hp_per_level": 3.0, "speed": 70.0, "resource": "", "goods": ""},
 }
@@ -93,8 +105,39 @@ const NAMES_W := ["Lia", "Bria", "Edda", "Frieda", "Gesa", "Hanna", "Ilka", "Jul
 	"Ostara", "Petra", "Runa", "Svea", "Tilda", "Ulla", "Vala", "Wilma", "Ylva", "Alva", "Berit", "Cora"]
 const ADULT_AGE := 14.0          # ab diesem Alter arbeiten Kinder mit
 const HOUSE_BEDS := 4
-const BUILD_COST := {"haus": 24, "feld": 6, "mauer": 3}
-const BUILD_NAMES := {"haus": "Wohnhaus", "feld": "Feld", "mauer": "Palisade"}
+const BUILD_COST := {"haus": {"holz": 24}, "feld": {"holz": 6}, "mauer": {"holz": 3},
+	"schmiede": {"holz": 20, "stein": 16}, "gerberei": {"holz": 18, "stein": 6}, "gasthaus": {"holz": 30, "stein": 20},
+	"laden": {"holz": 24, "stein": 10}}
+const BUILD_NAMES := {"haus": "Wohnhaus", "feld": "Feld", "mauer": "Palisade", "schmiede": "Schmiede", "gerberei": "Gerberei",
+	"gasthaus": "Gasthaus", "laden": "Laden"}
+
+# ---------- Wirtschaft ----------
+# Rohstoffe und Waren im Dorf-Lager: id -> [Name, Wert in Gold, Farbe]
+const GOODS := {
+	"holz": ["Holz", 1, Color(0.75, 0.55, 0.32)], "nahrung": ["Nahrung", 1, Color(0.85, 0.75, 0.4)],
+	"stein": ["Stein", 1, Color(0.7, 0.7, 0.72)], "erz": ["Erz", 3, Color(0.75, 0.5, 0.4)],
+	"fell": ["Felle", 3, Color(0.7, 0.55, 0.4)], "kraeuter": ["Kräuter", 2, Color(0.5, 0.8, 0.45)],
+	"leder": ["Leder", 6, Color(0.6, 0.4, 0.25)], "werkzeug": ["Werkzeug", 10, Color(0.65, 0.7, 0.8)],
+	"gold": ["Gold", 1, Color(1.0, 0.85, 0.35)],
+}
+const GOODS_ORDER := ["nahrung", "holz", "stein", "erz", "fell", "kraeuter", "leder", "werkzeug", "gold"]
+# Werkstätten: Gebäude, Beruf, was verbraucht und was hergestellt wird (je Arbeitsgang)
+const WORKSHOPS := {
+	"schmiede": {"role": "schmied", "in": {"erz": 2, "holz": 1}, "out": {"werkzeug": 1}, "text": "schmiedet Werkzeug …"},
+	"gerberei": {"role": "gerber", "in": {"fell": 2}, "out": {"leder": 1}, "text": "gerbt Felle …"},
+	"gasthaus": {"role": "wirt", "in": {"nahrung": 2}, "out": {"gold": 3}, "text": "bewirtet Reisende …"},
+	"laden": {"role": "haendler", "in": {}, "out": {}, "text": "verkauft Waren …"},
+}
+# Ausbaustufen der Siedlung: [Name, Bewohner, Gold, nötige Gebäude, Bauland-Faktor]
+const TIERS := [
+	["Weiler", 0, 0, [], 1.0],
+	["Dorf", 10, 0, ["schmiede"], 1.3],
+	["Marktflecken", 16, 300, ["laden", "gasthaus"], 1.7],
+	["Stadt", 26, 1500, ["gerberei"], 2.2],
+	["Hauptstadt", 40, 5000, [], 2.8],
+]
+# Berufe, die sich Erwachsene selbst aussuchen können
+const JOBS := ["holzfaeller", "sammlerin", "jaeger", "bauer", "baumeister", "bergmann", "kraeuterkundige", "schmied", "gerber", "wirt", "haendler"]
 
 # ---------- Wegsteine ----------
 # [id, Name, x-Position, Abstand zum Weg (+ unten, − oben), von Anfang an aktiv]

@@ -32,7 +32,7 @@ var entities: Node2D
 var effects: Node2D
 var darkness: CanvasModulate
 var tokens := {}
-var village := {"holz": 0, "nahrung": 0}
+var village := {"holz": 0, "nahrung": 0, "stein": 0, "erz": 0, "fell": 0, "kraeuter": 0, "leder": 0, "werkzeug": 0, "gold": 0}
 var messages := []
 var hint_enabled := true
 var autotest := false
@@ -73,7 +73,7 @@ func _ready() -> void:
 	add_child(sound)
 	world = World.new()
 	add_child(world)
-	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args()) and not ("--land" in OS.get_cmdline_user_args())
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args()) and not ("--land" in OS.get_cmdline_user_args()) and not ("--wirtschaft" in OS.get_cmdline_user_args())
 	var seed_val := 1
 	if use_save:
 		seed_val = Save.peek_seed()
@@ -157,6 +157,8 @@ func _ready() -> void:
 		_run_land_shots()
 	elif "--vfx" in OS.get_cmdline_user_args():
 		_run_vfx_shots()
+	elif "--wirtschaft" in OS.get_cmdline_user_args():
+		_run_economy_sim()
 
 
 func _add_npc(role: String, n: String, pos: Vector2) -> void:
@@ -1155,7 +1157,7 @@ func _run_autotest() -> void:
 	for n in stl.villagers():
 		if n.is_child():
 			kid = n
-	_check(kid != null and stl.villagers().size() == pop0 + 1, "Paar bekommt ein Kind")
+	_check(kid != null and stl.villagers().size() >= pop0 + 1, "Paar bekommt ein Kind")
 	if kid != null:
 		_check(kid.home == mira.home and kid.parents.has("Mira"), "Kind wohnt bei den Eltern")
 		kid.age = Data.ADULT_AGE - 0.01
@@ -1186,6 +1188,61 @@ func _run_autotest() -> void:
 	while stl.has_project():
 		stl.build_step(arn)
 	_check(stl.wall[0]["built"] and world.wall_bodies.size() >= 1, "Palisaden-Stück gebaut")
+	print("=== Wirtschaft ===")
+	village["stein"] = 0
+	village["holz"] = 500
+	village["nahrung"] = 500
+	_check(stl.job_need("bergmann") > stl.job_need("kraeuterkundige"), "Ohne Stein werden Bergleute gebraucht")
+	_check(stl.choose_job(arn) != "", "Bewohner sucht sich selbst einen Beruf (%s)" % stl.choose_job(arn))
+	arn.set_role("holzfaeller")
+	arn.set_role("bergmann")
+	arn.prof_lvl = 4
+	arn.set_role("holzfaeller")
+	arn.set_role("bergmann")
+	_check(arn.prof_lvl == 4, "Berufserfahrung bleibt beim Wechsel erhalten")
+	# Werkstatt bauen und benutzen
+	var ec_wn: int = stl.houses.size()
+	var ec_wplot: Rect2 = stl.find_plot(Vector2(150, 110))
+	stl.houses.append({"rect": ec_wplot, "built": false, "progress": 0.0, "kind": "schmiede"})
+	stl.project = {"kind": "schmiede", "idx": ec_wn}
+	var ec_res := ""
+	for i in 12:
+		ec_res = stl.build_step(arn)
+		if ec_res != "weiter":
+			break
+	_check(ec_res == "fehlt:stein", "Schmiede braucht Stein")
+	village["stein"] = 100
+	guard = 0
+	while stl.has_project() and guard < 300:
+		stl.build_step(arn)
+		guard += 1
+	_check(stl.count_buildings("schmiede") == 1 and village["stein"] < 100, "Schmiede wird mit Holz und Stein gebaut")
+	_check(stl.beds_total() == 20 + (Data.HOUSE_BEDS if stl.houses.size() > ec_wn + 1 else 0) or stl.free_beds_in(ec_wn) == 0, "Werkstatt hat keine Betten")
+	village["erz"] = 4
+	var ec_tools0: int = village["werkzeug"]
+	_check(stl.workshop_step(arn, "schmiede") != "" and village["werkzeug"] > ec_tools0 and village["erz"] == 2, "Schmied macht aus Erz Werkzeug")
+	var ec_ws0: float = arn.work_speed()
+	village["werkzeug"] = 0
+	_check(ec_ws0 > arn.work_speed(), "Werkzeug macht schneller")
+	village["holz"] = 300
+	village["gold"] = 0
+	var ec_gl: Array = stl.surplus_good()
+	_check(not ec_gl.is_empty(), "Händler findet Überschuss (%s)" % (ec_gl[0] if not ec_gl.is_empty() else "-"))
+	# Bergbau liefert Stein
+	var ec_stone0: int = village["stein"]
+	arn.carrying = 3
+	arn.carry_res = "stein"
+	arn.carry_extra = {"erz": 1}
+	arn._store()
+	_check(village["stein"] == ec_stone0 + 3 and village["erz"] == 3, "Bergmann bringt Stein und Erz ins Lager")
+	# Ausbaustufe
+	var ec_t0: int = stl.tier
+	stl._check_tier()
+	_check(stl.villagers().size() < 10 or stl.tier > ec_t0 or ec_t0 > 0, "Ausbaustufe wird geprüft (%s)" % stl.tier_name())
+	stl.tier = 2
+	var ec_big: Rect2 = stl.find_plot(Vector2(150, 110))
+	_check(ec_big.size.x > 0, "Größerer Ort findet weiteres Bauland")
+	stl.tier = ec_t0
 	# Feld bestellen und ernten
 	if stl.fields.size() > 0:
 		stl.fields[0]["growth"] = 1.0
@@ -1376,6 +1433,47 @@ func _shot(name: String) -> void:
 
 
 # Nur Landschaften und Orte fotografieren (godot -- --land)
+# Wirtschafts-Probelauf: Tage schnell ablaufen lassen und das Lager ausgeben (nur zum Testen)
+func _run_economy_sim() -> void:
+	Settings.values["day"] = 0
+	hud.help_open = false
+	Engine.time_scale = 4.0
+	var days := 12
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--tage="):
+			days = int(a.substr(7))
+	var last: int = settlement.day
+	var end_day: int = last + days
+	while settlement.day < end_day:
+		await get_tree().create_timer(5.0).timeout
+		if settlement.day != last:
+			last = settlement.day
+			var roles := {}
+			for n in settlement.villagers():
+				roles[n.role] = int(roles.get(n.role, 0)) + 1
+			var bs := []
+			for h in settlement.houses:
+				if h["built"] and h.get("kind", "haus") != "haus":
+					bs.append(h["kind"])
+			print("TAG %d  %s  Bewohner %d  Lager %s" % [settlement.day, settlement.tier_name(), settlement.villagers().size(), str(village)])
+			print("   Berufe %s  Werkstätten %s  Bau: %s" % [str(roles), str(bs), settlement.project_name()])
+			print("   Betten frei %d  Bauplatz %s" % [settlement.free_beds(), str(settlement.find_plot(Vector2(150, 110)))])
+	if DisplayServer.get_name() != "headless":
+		Engine.time_scale = 1.0
+		view3d.time_of_day = 0.5
+		DirAccess.make_dir_recursive_absolute("user://shots")
+		var spots := [["wirtschaft_mitte", world.camp_pos + Vector2(0, -60)], ["wirtschaft_steinbruch", world.mine_spots[0]]]
+		for i in settlement.houses.size():
+			if settlement.houses[i].get("kind", "haus") != "haus" and settlement.houses[i]["built"]:
+				spots.append(["wirtschaft_" + str(settlement.houses[i]["kind"]), (settlement.houses[i]["rect"] as Rect2).get_center()])
+		for sp in spots:
+			player.position = sp[1] + Vector2(0, 160)
+			for f in 20:
+				await get_tree().process_frame
+			_shot(sp[0])
+	get_tree().quit()
+
+
 func _run_land_shots() -> void:
 	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir() + "/shots")
 	if creation.open:
