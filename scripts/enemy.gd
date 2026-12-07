@@ -80,7 +80,7 @@ func setup(m, tid: String, lvl: int, pos: Vector2, pack: int) -> void:
 	slot_angle = randf() * TAU
 	slot_dir = 1.0 if randf() < 0.5 else -1.0
 	anim = randf() * 10.0
-	zone = m.world.zone_at(pos.x)
+	zone = m.world.zone_at_pos(pos)
 
 
 func _ready() -> void:

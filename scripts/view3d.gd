@@ -28,7 +28,7 @@ var fireflies: CPUParticles3D
 var night_lights := []      # Fensterlichter, Laternen: an in der Nacht
 var bodies := {}            # instance_id -> {"spr": Sprite3D, "glow": Sprite3D or null, "h": Höhe}
 var shots := {}             # instance_id -> MeshInstance3D (Pfeile)
-var herb_sprites := []      # Sprite je Kraut (unsichtbar, solange es nachwächst)
+var herb_sprites := {}      # Kraut-Nummer -> Sprite (unsichtbar, solange es nachwächst)
 var fx_list := []          # kurze Effekte von Fähigkeiten: [Art, a, b, r, Restzeit]
 var loots := {}             # instance_id -> Sprite3D (Beute am Boden)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
@@ -70,7 +70,7 @@ func tex(n: String) -> Texture2D:
 func build(m) -> void:
 	main = m
 	_environment()
-	_ground()
+	_ground_setup()
 	_props()
 	_village()
 	_waystones()
@@ -101,6 +101,11 @@ func build(m) -> void:
 	cam_target = to3(main.player.position)
 	_place_camera(1.0)
 	apply_light()
+	# Welt-Stücke: schon geladene sofort bauen, weitere kommen per Signal
+	main.world.chunk_loaded.connect(_on_chunk_loaded)
+	main.world.chunk_unloaded.connect(_on_chunk_unloaded)
+	for k in main.world.chunks:
+		_on_chunk_loaded(k, main.world.chunks[k])
 
 
 func _environment() -> void:
@@ -147,116 +152,175 @@ func _environment() -> void:
 	attrs.dof_blur_amount = 0.12
 
 
+# Boden eines Welt-Stücks: Farbe je Landschaft (weich überblendet) × passende Pixel-Textur
 const GROUND_SHADER := """
 shader_type spatial;
+uniform sampler2D biome_col : source_color, filter_linear, repeat_disable;
+uniform sampler2D biome_id : filter_nearest, repeat_disable;
 uniform sampler2D t_grass : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_dirt : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_cliff : source_color, filter_nearest, repeat_enable;
-uniform sampler2D t_wall : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_water : source_color, filter_nearest, repeat_enable;
 uniform vec2 camp;
-uniform vec2 dragon;
-uniform float time_s;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-float road(float x) { return 1600.0 + sin(x / 520.0) * 140.0 + sin(x / 210.0) * 40.0; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-vec3 zone_col(int z, vec2 uv, vec2 px) {
-	vec3 g = texture(t_grass, uv).rgb;
-	if (z == 0) return g * vec3(1.05, 1.05, 0.9);
-	if (z == 1) return g * vec3(0.95, 1.0, 0.85);
-	if (z == 2) return g * vec3(0.36, 0.5, 0.44);
-	if (z == 3) {
-		vec3 w = texture(t_wall, uv).rgb * vec3(0.75, 0.74, 0.7);
-		float m = step(0.55, hash(floor(px / 96.0)));
-		return mix(g * vec3(0.55, 0.6, 0.45), w, m * 0.85);
-	}
-	return texture(t_cliff, uv).rgb * vec3(0.55, 0.42, 0.4);
-}
-int zone_of(float x) {
-	if (x < 1000.0) return 0;
-	if (x < 2400.0) return 1;
-	if (x < 3800.0) return 2;
-	if (x < 5200.0) return 3;
-	return 4;
+float lum(vec3 c) { return dot(c, vec3(0.333)); }
+vec3 mat_tex(int id, vec2 uv) {
+	if (id == 1) return texture(t_dirt, uv).rgb;
+	if (id == 2) return mix(texture(t_dirt, uv * 0.7).rgb, texture(t_cliff, uv * 0.25).rgb, 0.25);
+	if (id == 3) return vec3(0.75 + 0.25 * lum(texture(t_dirt, uv * 0.5).rgb));
+	if (id == 4) return texture(t_water, uv + vec2(TIME * 0.05, TIME * 0.02)).rgb;
+	return texture(t_grass, uv).rgb;
 }
 void fragment() {
 	vec2 px = wp.xz * 32.0;
 	vec2 uv = wp.xz;
-	int z = zone_of(px.x);
-	vec3 c = zone_col(z, uv, px);
-	// weicher Übergang zur vorigen Zone
-	float edges[4] = float[](1000.0, 2400.0, 3800.0, 5200.0);
-	for (int i = 0; i < 4; i++) {
-		float d = px.x - edges[i];
-		if (d > -120.0 && d < 120.0) {
-			float k = clamp((d + 120.0) / 240.0 + (hash(floor(px / 16.0)) - 0.5) * 0.5, 0.0, 1.0);
-			c = mix(zone_col(i, uv, px), zone_col(i + 1, uv, px), k);
-		}
-	}
-	// Dorfwiese
-	float dv = length(px - camp);
-	if (dv < 380.0) { c = mix(c, texture(t_grass, uv).rgb * vec3(1.1, 1.08, 0.85), smoothstep(380.0, 300.0, dv)); }
-	// Weg
-	float dr = abs(px.y - road(px.x));
-	float wobble = (hash(floor(px / 16.0)) - 0.5) * 10.0;
-	if (dr + wobble < 32.0) {
-		vec3 dirt = texture(t_dirt, uv).rgb;
-		if (z >= 3) dirt *= vec3(0.75, 0.72, 0.7);
-		c = (dr + wobble < 24.0) ? dirt : mix(c, dirt * 0.8, 0.6);
-	}
-	// Drachenhorst-Arena
-	float dd = length(px - dragon);
-	if (dd < 430.0) {
-		c = texture(t_cliff, uv).rgb * vec3(0.32, 0.25, 0.24);
-		if (dd > 418.0) c = vec3(0.35, 0.14, 0.08);
-	}
-	// Glut im Drachenhorst
+	// UV im Stück: 32 Felder à 64 px, Textur hat 1 Feld Rand
+	vec2 tuv = (UV * 32.0 + 1.0) / 34.0;
+	vec3 base = texture(biome_col, tuv).rgb;
+	vec2 jit = (vec2(hash(floor(px / 16.0)), hash(floor(px / 16.0) + 7.0)) - 0.5) * 0.9 / 34.0;
+	int id = int(texture(biome_id, tuv + jit).r * 255.0 + 0.5);
+	vec3 t = mat_tex(id, uv);
+	vec3 c = base * (0.45 + 0.9 * lum(t) / 0.45);
 	vec3 em = vec3(0.0);
-	if (z == 4) {
-		vec2 cell = floor(px / 48.0);
-		float h = hash(cell);
-		if (h > 0.965) {
-			float r = length(fract(px / 48.0) - 0.5);
-			float glow = smoothstep(0.22, 0.04, r) * (0.7 + 0.3 * sin(time_s * 2.0 + h * 40.0));
-			em = vec3(1.0, 0.32, 0.05) * glow * 1.4;
-			c = mix(c, vec3(0.6, 0.15, 0.03), glow);
-		}
+	if (id == 4) {
+		float w = sin(px.x * 0.05 + TIME * 1.3) * sin(px.y * 0.07 - TIME * 0.9);
+		c = base * (0.85 + 0.25 * lum(t)) + vec3(0.06, 0.09, 0.12) * smoothstep(0.6, 0.95, w);
+		em = base * 0.08;
 	}
-	// Kartenrand: dunkler Wald
-	if (px.x < 0.0 || px.y < 0.0 || px.x > 6400.0 || px.y > 3200.0) c = texture(t_grass, uv).rgb * vec3(0.3, 0.42, 0.35);
+	// Dorfwiese etwas heller, Trampelpfade
+	float dv = length(px - camp);
+	if (dv < 420.0) { c = mix(c, c * vec3(1.08, 1.06, 0.9), smoothstep(420.0, 320.0, dv)); }
 	ALBEDO = c;
 	EMISSION = em;
-	ROUGHNESS = 0.95;
+	ROUGHNESS = id == 4 ? 0.25 : 0.95;
+	SPECULAR = id == 4 ? 0.6 : 0.3;
 }
 """
+# Material je Landschaft: 0 Gras, 1 Erde/Sand, 2 Fels, 3 Schnee, 4 Wasser
+const BIOME_MAT := [4, 4, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 3, 2, 2, 3]
+var ground_shader: Shader
+var chunk_nodes := {}   # Vector2i -> {"root", "tall": [], "deco": []}
 
 
-func _ground() -> void:
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	var w: float = Data.MAP_W * S
-	var h: float = Data.MAP_H * S
-	pm.size = Vector2(w + 80.0, h + 80.0)
-	mi.mesh = pm
-	mi.position = Vector3(w / 2.0, 0, h / 2.0)
-	var sh := Shader.new()
-	sh.code = GROUND_SHADER
+func _ground_setup() -> void:
+	ground_shader = Shader.new()
+	ground_shader.code = GROUND_SHADER
+
+
+func _on_chunk_loaded(k: Vector2i, data: Dictionary) -> void:
+	if chunk_nodes.has(k):
+		_on_chunk_unloaded(k)
+	var WG = main.world.WorldGen
+	var root := Node3D.new()
+	add_child(root)
+	var bio: PackedByteArray = data["biomes"]
+	var col_img := Image.create(34, 34, false, Image.FORMAT_RGB8)
+	var id_img := Image.create(34, 34, false, Image.FORMAT_R8)
+	var rr := RandomNumberGenerator.new()
+	rr.seed = hash(k)
+	for j in 34:
+		for i in 34:
+			var b: int = bio[j * 34 + i]
+			var c: Color = WG.COLORS[b]
+			c = c.darkened(rr.randf() * 0.06)
+			col_img.set_pixel(i, j, c)
+			id_img.set_pixel(i, j, Color8(BIOME_MAT[b], 0, 0))
 	var mat := ShaderMaterial.new()
-	mat.shader = sh
+	mat.shader = ground_shader
+	mat.set_shader_parameter("biome_col", ImageTexture.create_from_image(col_img))
+	mat.set_shader_parameter("biome_id", ImageTexture.create_from_image(id_img))
 	mat.set_shader_parameter("t_grass", tex("t_grass"))
 	mat.set_shader_parameter("t_dirt", tex("t_dirt"))
 	mat.set_shader_parameter("t_cliff", tex("t_cliff"))
-	mat.set_shader_parameter("t_wall", tex("t_wall"))
+	mat.set_shader_parameter("t_water", tex("t_water"))
 	mat.set_shader_parameter("camp", main.world.camp_pos)
-	mat.set_shader_parameter("dragon", main.world.dragon_pos)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	var size: float = main.world.CHUNK_PX * S
+	pm.size = Vector2(size, size)
+	mi.mesh = pm
+	mi.position = to3((Vector2(k) + Vector2(0.5, 0.5)) * main.world.CHUNK_PX)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	set_meta("ground_mat", mat)
+	root.add_child(mi)
+	# Pflanzen und Felsen
+	var tl := []
+	var dl := []
+	var deco_on: bool = int(Settings.values.get("quality", 2)) >= 1
+	for pr in data["props"]:
+		var p: Vector2 = pr[0]
+		var kind: String = pr[1]
+		var rnd: float = pr[3]
+		var pos := to3(p)
+		var sp: Sprite3D = null
+		var is_tall := true
+		match kind:
+			"tree":
+				sp = spr("pine%d" % int(rnd * 3.0), pos, 1, 0.85 + rnd * 0.3, true, root) if rnd < 0.7 else spr("oak%d" % int(fmod(rnd * 7.0, 2.0)), pos, 1, 0.85, true, root)
+			"oak":
+				sp = spr("oak%d" % int(rnd * 2.0), pos, 1, 0.85 + rnd * 0.25, true, root)
+			"darktree":
+				sp = spr("pine%d" % int(rnd * 3.0), pos, 1, 0.95 + rnd * 0.3, true, root)
+				sp.modulate = Color(0.42, 0.55, 0.5)
+			"swamptree":
+				sp = spr("deadtree", pos, 1, 0.8 + rnd * 0.3, true, root)
+				sp.modulate = Color(0.55, 0.7, 0.5)
+			"deadtree":
+				sp = spr("deadtree", pos, 1, 0.8 + rnd * 0.3, true, root)
+			"jungletree":
+				sp = spr("jungletree", pos, 1, 0.9 + rnd * 0.35, true, root)
+			"snowtree":
+				sp = spr("snowpine%d" % int(rnd * 3.0), pos, 1, 0.85 + rnd * 0.3, true, root)
+			"cactus":
+				sp = spr("cactus", pos, 1, 0.9 + rnd * 0.3, true, root)
+			"rock":
+				sp = spr("rock", pos, 1, pr[2] / 11.0, true, root)
+				is_tall = false
+			"snowrock":
+				sp = spr("rock", pos, 1, pr[2] / 11.0, true, root)
+				sp.modulate = Color(0.9, 0.95, 1.05)
+				is_tall = false
+			"bush":
+				sp = spr("bush%d" % int(rnd * 3.0), pos, 1, 1.1, false, root)
+				is_tall = false
+			"grass":
+				sp = spr("grass%d" % int(rnd * 4.0), pos, 1, 1.0, false, root)
+				is_tall = false
+				dl.append(sp)
+			"reed":
+				sp = spr("reed", pos, 1, 1.0, false, root)
+				is_tall = false
+				dl.append(sp)
+			"bones":
+				sp = spr("bones", pos, 1, 1.0, false, root)
+				is_tall = false
+		if sp == null:
+			continue
+		if is_tall:
+			tl.append(sp)
+			tall.append(sp)
+		if kind == "grass" or kind == "reed":
+			sp.visible = deco_on
+			deco_sprites.append(sp)
+	chunk_nodes[k] = {"root": root, "tall": tl, "deco": dl}
+
+
+func _on_chunk_unloaded(k: Vector2i) -> void:
+	if not chunk_nodes.has(k):
+		return
+	var cn: Dictionary = chunk_nodes[k]
+	for sp in cn["tall"]:
+		tall.erase(sp)
+	for sp in cn["deco"]:
+		deco_sprites.erase(sp)
+	(cn["root"] as Node).queue_free()
+	chunk_nodes.erase(k)
 
 
 # Pixel-Bild als stehende Figur (Billboard), unten auf dem Boden
-func spr(n: String, pos: Vector3, frames: int = 1, scale: float = 1.0, shadow: bool = true) -> Sprite3D:
+func spr(n: String, pos: Vector3, frames: int = 1, scale: float = 1.0, shadow: bool = true, parent: Node = null) -> Sprite3D:
 	var s := Sprite3D.new()
 	var tx := tex(n)
 	s.texture = tx
@@ -271,7 +335,10 @@ func spr(n: String, pos: Vector3, frames: int = 1, scale: float = 1.0, shadow: b
 	if tx != null:
 		s.offset = Vector2(0, tx.get_height() / 2.0)
 	s.position = pos
-	add_child(s)
+	if parent != null:
+		parent.add_child(s)
+	else:
+		add_child(s)
 	return s
 
 
@@ -332,74 +399,20 @@ func _props() -> void:
 	for o in w.obstacles:
 		var p: Vector2 = o[0]
 		var r: float = o[1]
-		var kind: String = o[2]
-		var pos := to3(p)
-		match kind:
-			"tree":
-				if rng.randf() < 0.6:
-					tall.append(spr("pine%d" % rng.randi_range(0, 2), pos, 1, clampf(r / 22.0, 0.8, 1.1)))
-				else:
-					tall.append(spr("oak%d" % rng.randi_range(0, 1), pos, 1, clampf(r / 24.0, 0.75, 1.0)))
-			"darktree":
-				var s := spr("pine%d" % rng.randi_range(0, 2), pos, 1, clampf(r / 22.0, 0.8, 1.1))
-				s.modulate = Color(0.42, 0.55, 0.5)
-				tall.append(s)
-			"deadtree":
-				tall.append(spr("deadtree", pos, 1, clampf(r / 20.0, 0.8, 1.1)))
-			"pillar":
-				tall.append(spr("pillar", pos, 1, r / 14.0))
-			"rock":
-				var s := spr("ashrock", pos, 1, r / 12.0)
-				glow_spr(s, "ashrock_glow", 4.0)
-	var wall := _tex_mat("t_wall", Color(0.85, 0.83, 0.8))
-	for rr in w.ruin_walls:
-		var rect: Rect2 = rr
-		var c := to3(rect.get_center(), 0.9)
-		_box(Vector3(rect.size.x * S, 1.8, rect.size.y * S), c, wall)
+		if o[2] == "tree":
+			if rng.randf() < 0.6:
+				tall.append(spr("pine%d" % rng.randi_range(0, 2), to3(p), 1, clampf(r / 22.0, 0.8, 1.1)))
+			else:
+				tall.append(spr("oak%d" % rng.randi_range(0, 1), to3(p), 1, clampf(r / 24.0, 0.75, 1.0)))
 	# Beerensträucher
 	for b in w.bushes:
 		spr("bush%d" % rng.randi_range(0, 2), to3(b), 1, 1.2)
-	# Kräuter und Handwerksplätze
-	herb_sprites.clear()
-	for h in w.herbs:
-		herb_sprites.append(spr("herb_" + str(h[1]), to3(h[0]), 1, 1.1, false))
 	spr("alchemy", to3(w.stations["alchemie"]), 1, 1.3)
 	spr("anvil", to3(w.stations["schmieden"]), 1, 1.3)
-	# Gras, Steine, Knochen (nur Deko, ohne Schatten)
-	var n := 0
-	for d in w.deco:
-		n += 1
-		if n % 3 != 0:
-			continue
-		var p: Vector2 = d[0]
-		var kind: String = d[3]
-		var z: int = w.zone_at(p.x)
-		if absf(p.y - w.road_y(p.x)) < 36.0:
-			continue
-		if kind == "grass" and z <= 2:
-			var g := spr("grass%d" % rng.randi_range(0, 3), to3(p), 1, 1.0, false)
-			deco_sprites.append(g)
-			if z == 2:
-				g.modulate = Color(0.6, 0.75, 0.65)
-		elif kind == "bone":
-			deco_sprites.append(spr("bones", to3(p), 1, 1.0, false))
-		elif kind == "grass" and z == 3 and rng.randf() < 0.3:
-			deco_sprites.append(spr("rock", to3(p), 1, 0.8, false))
-	# Dichter Wald am Kartenrand
-	var x := 0.0
-	while x <= Data.MAP_W:
-		for row in 3:
-			var top := Vector2(x + rng.randf_range(-20, 20), -30.0 - row * 50.0)
-			var bot := Vector2(x + rng.randf_range(-20, 20), Data.MAP_H + 30.0 + row * 50.0)
-			var tn := "pine%d" % rng.randi_range(0, 2) if w.zone_at(x) < 3 else "deadtree"
-			spr(tn, to3(top), 1, 1.3, row == 0)
-			if row > 0 or rng.randf() < 0.5:
-				spr(tn, to3(bot), 1, 1.3, false)
-		x += 70.0
 	# Knochenkreis um den Drachenhorst
 	for i in 18:
 		var a := float(i) / 18.0 * TAU
-		spr("pillar", to3(w.dragon_pos + Vector2.RIGHT.rotated(a) * 330.0), 1, 1.1)
+		tall.append(spr("pillar", to3(w.dragon_pos + Vector2.RIGHT.rotated(a) * 330.0), 1, 1.1))
 
 
 func _village() -> void:
@@ -570,8 +583,6 @@ func _process(delta: float) -> void:
 		time_of_day = fmod(time_of_day + delta / Settings.day_length(), 1.0)
 	if fire_light:
 		fire_light.light_energy = 2.6 + sin(t * 13.0) * 0.35 + sin(t * 7.3) * 0.25
-	var gm: ShaderMaterial = get_meta("ground_mat")
-	gm.set_shader_parameter("time_s", t)
 	apply_light()
 	_sync_bodies()
 	_sync_shots()
@@ -590,8 +601,9 @@ func _place_camera(delta: float) -> void:
 	var p = main.player
 	var want := to3(p.position)
 	# Kamera bleibt innerhalb der Karte
-	want.x = clampf(want.x, 12.0, Data.MAP_W * S - 12.0)
-	want.z = clampf(want.z, 6.0, Data.MAP_H * S - 2.0)
+	var bd: Rect2 = main.world.bounds
+	want.x = clampf(want.x, bd.position.x * S + 12.0, bd.end.x * S - 12.0)
+	want.z = clampf(want.z, bd.position.y * S + 6.0, bd.end.y * S - 2.0)
 	cam_target = cam_target.lerp(want, clampf(delta * 6.0, 0.0, 1.0))
 	shake = maxf(0.0, shake - delta * 2.5)
 	var sh := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.25
@@ -1030,9 +1042,17 @@ func _sync_shots() -> void:
 
 
 func _sync_herbs() -> void:
-	var w = main.world
-	for i in mini(herb_sprites.size(), w.herbs.size()):
-		(herb_sprites[i] as Sprite3D).visible = float(w.herbs[i][2]) <= 0.0
+	var seen := {}
+	for h in main.world.herbs:
+		var uid: int = int(h[3])
+		seen[uid] = true
+		if not herb_sprites.has(uid):
+			herb_sprites[uid] = spr("herb_" + str(h[1]), to3(h[0]), 1, 1.1, false)
+		(herb_sprites[uid] as Sprite3D).visible = float(h[2]) <= 0.0
+	for uid in herb_sprites.keys():
+		if not seen.has(uid):
+			(herb_sprites[uid] as Sprite3D).queue_free()
+			herb_sprites.erase(uid)
 
 
 func _sync_loot() -> void:
@@ -1055,9 +1075,15 @@ func _sync_loot() -> void:
 
 
 func _sync_stones() -> void:
+	var pp: Vector2 = main.player.position
 	for wsn in main.world.waystones:
 		var st: Dictionary = stones[wsn.id]
 		var s: Sprite3D = st["spr"]
+		var near: bool = wsn.position.distance_squared_to(pp) < 3200.0 * 3200.0
+		s.visible = near
+		if not near:
+			(st["light"] as OmniLight3D).visible = false
+			continue
 		var on: bool = wsn.active
 		s.texture = tex("waystone_on") if on else tex("waystone")
 		if st["glow"] != null:

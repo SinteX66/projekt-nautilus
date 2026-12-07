@@ -78,10 +78,6 @@ func _ready() -> void:
 	cam.zoom = Vector2(1.35, 1.35)
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 7.0
-	cam.limit_left = 0
-	cam.limit_top = 0
-	cam.limit_right = Data.MAP_W
-	cam.limit_bottom = Data.MAP_H
 	add_child(cam)
 	cam.make_current()
 

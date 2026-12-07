@@ -466,9 +466,9 @@ func _hunter(delta: float) -> Vector2:
 				# nach jeder Runde auf die Jagd: Wild im Waldrand, Fleisch fürs Dorf
 				if patrol_rounds >= 1:
 					patrol_rounds = 0
-					var hx := randf_range(1150.0, 1600.0)
-					goal = Vector2(hx, main.world.road_y(hx) + randf_range(-320.0, 320.0) * (1.0 if randf() < 0.5 else -1.0) * 0.8)
-					_go("to_hunt")
+					goal = main.world.land_point(main.world.camp_pos, 1000.0, 1500.0, 20)
+					if goal != Vector2.INF:
+						_go("to_hunt")
 		"to_hunt":
 			action = "geht auf die Jagd"
 			if _arrived(goal) or state_t > 30.0:

@@ -22,6 +22,7 @@ const Abilities = preload("res://scripts/abilities.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Craft = preload("res://scripts/craft.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
+const WorldGenRef = preload("res://scripts/worldgen.gd")
 
 var world
 var player
@@ -71,7 +72,16 @@ func _ready() -> void:
 	add_child(sound)
 	world = World.new()
 	add_child(world)
-	world.build()
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args())
+	var seed_val := 1
+	if use_save:
+		seed_val = Save.peek_seed()
+		if seed_val == 0:
+			seed_val = randi_range(1, 999999)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			seed_val = int(a.substr(7))
+	world.build(seed_val)
 	world.place_herbs()
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
@@ -96,17 +106,13 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.main = self
 	layer.add_child(hud)
-	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args())
 	var loaded := false
 	if use_save:
 		loaded = Save.read(self)
 	for z in Data.ZONES.size():
 		zone_counts[z] = 0
-	for z in range(1, Data.ZONES.size()):
-		while zone_counts[z] < Data.ZONES[z]["target"]:
-			_spawn_group(z, false)
-	if dragon_respawn <= 0.0:
-		_spawn_dragon()
+	world.load_all_now(player.position)
+	_local_spawn(true)
 	view3d = View3D.new()
 	add_child(view3d)
 	view3d.build(self)
@@ -138,7 +144,8 @@ func _ready() -> void:
 		if use_save:
 			creation.open_editor(false)
 		log_msg("Du erwachst in einer fremden Welt. Das Dorf Morgenrot gibt dir Schutz.", Color(1, 0.9, 0.7))
-		log_msg("Im Osten wimmelt es von Monstern. Je weiter du gehst, desto gefährlicher.", Color(0.9, 0.85, 0.75))
+		log_msg("Die Welt ist riesig und voller Monster. Je weiter du dich vom Dorf entfernst, desto gefährlicher.", Color(0.9, 0.85, 0.75))
+		log_msg("Welt-Seed: %d" % world.world_seed, Color(0.7, 0.7, 0.7))
 		log_msg("Berühre Wegsteine, um sie zu aktivieren. M öffnet die Karte.", Color(0.6, 0.8, 1.0))
 	if autotest:
 		hud.help_open = false
@@ -164,9 +171,41 @@ func _spawn_enemy(tid: String, lvl: int, pos: Vector2, pack: int):
 	return e
 
 
-func _spawn_group(z: int, away_from_player: bool) -> void:
-	var zd: Dictionary = Data.ZONES[z]
-	var table: Array = zd["table"]
+# Monster leben nur rund um den Helden (die Welt ist zu groß, um überall Monster zu halten).
+# Stufe richtet sich nach dem Abstand zum Dorf, die Art nach Gefahren-Ring und Landschaft.
+const LOCAL_TARGET := 28
+const LOCAL_R := 2600.0
+const DESPAWN_R := 3600.0
+var dragon_alive := false
+
+
+func _local_spawn(initial: bool) -> void:
+	var near := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var d: float = e.position.distance_to(player.position)
+		if d > DESPAWN_R:
+			if e.type_id == "drache":
+				dragon_alive = false
+			zone_counts[e.zone] = int(zone_counts.get(e.zone, 1)) - 1
+			e.remove_from_group("enemies")
+			e.queue_free()
+		elif d < LOCAL_R:
+			near += 1
+	var tries := 6 if initial else 1
+	while near < LOCAL_TARGET and tries > 0:
+		tries -= 1
+		near += _spawn_group_at(player.position, 700.0 if initial else 1300.0, LOCAL_R - 200.0)
+	# Drachenhorst: Vharzul erscheint, wenn man in seine Nähe kommt
+	if not dragon_alive and dragon_respawn <= 0.0 and player.position.distance_to(world.dragon_pos) < 2400.0:
+		_spawn_dragon()
+
+
+func _spawn_group_at(center: Vector2, rmin: float, rmax: float) -> int:
+	var pos: Vector2 = world.land_point(center, rmin, rmax, 12)
+	if pos == Vector2.INF or pos.distance_to(world.camp_pos) < 1400.0:
+		return 0
+	var z: int = clampi(world.zone_at_pos(pos), 1, Data.ZONES.size() - 1)
+	var table: Array = Data.ZONES[z]["table"]
 	var total := 0
 	for row in table:
 		total += row[1]
@@ -177,23 +216,18 @@ func _spawn_group(z: int, away_from_player: bool) -> void:
 		if r < 0:
 			pick = row
 			break
-	var pos: Vector2 = world.random_point(z)
-	if away_from_player:
-		for i in 10:
-			if pos.distance_to(player.position) > 900.0:
-				break
-			pos = world.random_point(z)
-		if pos.distance_to(player.position) <= 900.0:
-			return
 	pack_counter += 1
+	var base_lv: int = world.level_at(pos)
 	var count := randi_range(pick[2], pick[3])
 	for i in count:
-		var lvl := randi_range(zd["lv"][0], zd["lv"][1])
+		var lvl := clampi(base_lv + randi_range(-1, 1), 1, 40)
 		var off := Vector2(randf_range(-50, 50), randf_range(-50, 50)) if i > 0 else Vector2.ZERO
 		_spawn_enemy(pick[0], lvl, pos + off, pack_counter)
+	return count
 
 
 func _spawn_dragon() -> void:
+	dragon_alive = true
 	_spawn_enemy("drache", 25, world.dragon_pos, -1)
 
 
@@ -217,6 +251,7 @@ func on_enemy_killed(e, killer) -> void:
 		big_notice("LEGENDÄR BESIEGT", "Vharzul, der Aschendrache, ist gefallen. Doch Drachen kehren zurück …")
 		log_msg("Vharzul ist gefallen!", Color(1, 0.8, 0.3))
 		dragon_respawn = 240.0
+		dragon_alive = false
 
 
 # ---------- Sammeln und Handwerk ----------
@@ -386,23 +421,25 @@ func _physics_process(delta: float) -> void:
 		if float(h[2]) > 0.0:
 			h[2] = maxf(0.0, float(h[2]) - delta)
 	# Welt bleibt monsterverseucht: Nachschub abseits des Spielers
+	world.update_chunks(player.position, 1)
 	spawn_t -= delta
 	if spawn_t <= 0.0:
-		spawn_t = 3.0
-		for z in range(1, Data.ZONES.size()):
-			if zone_counts[z] < Data.ZONES[z]["target"]:
-				_spawn_group(z, true)
+		spawn_t = 1.5
+		_local_spawn(false)
 	if dragon_respawn > 0.0:
 		dragon_respawn -= delta
 		if dragon_respawn <= 0.0:
-			_spawn_dragon()
-			log_msg("Ein Brüllen hallt aus dem Osten. Vharzul ist zurück.", Color(1, 0.5, 0.3))
-	# Zone und Dunkelheit
-	var z: int = world.zone_at(player.position.x)
-	if z != current_zone:
-		current_zone = z
-		hud.show_zone(Data.ZONES[z]["name"], Data.ZONES[z]["sub"])
-	var k: float = clamp((player.position.x - 1000.0) / 5000.0, 0.0, 1.0)
+			log_msg("Ein Brüllen hallt aus den Bergen. Vharzul ist zurück.", Color(1, 0.5, 0.3))
+	# Gebiet (Landschaft + Gefahr) und Dunkelheit
+	var lv: int = world.level_at(player.position)
+	var b: int = world.biome_at(player.position)
+	var zkey := b * 100 + mini(lv / 3, 99)
+	if zkey != current_zone:
+		var first := current_zone == -1 or int(current_zone / 100) != b
+		current_zone = zkey
+		if first:
+			hud.show_zone(zone_name(), "Sicherer Ort" if lv <= 0 else "Gefahr: Stufe %d – %d" % [maxi(lv - 1, 1), lv + 1])
+	var k: float = clampf(float(lv) / 30.0, 0.0, 1.0)
 	darkness.color = Color(1, 1, 1).lerp(Color(0.78, 0.7, 0.76), k)
 	# Anpassende KI: alle 5 s den Kampfstil auswerten
 	adapt_t -= delta
@@ -499,6 +536,19 @@ func travel_block_reason() -> String:
 	return ""
 
 
+# Held versetzen: Umgebung sofort laden und mit Monstern füllen
+func teleport(p: Vector2) -> void:
+	player.position = p
+	world.load_all_now(p)
+	_local_spawn(true)
+
+
+# Begehbarer Punkt in einem bestimmten Abstand vom Dorf (für Tests und Bilder)
+func test_spot(dist: float) -> Vector2:
+	var p: Vector2 = world.land_point(world.camp_pos, dist, dist + 800.0, 300)
+	return p if p != Vector2.INF else world.camp_pos + Vector2(dist, 0)
+
+
 func travel_to(id: String) -> bool:
 	var w = world.waystone_by_id(id)
 	if w == null or not w.active or travel_block_reason() != "":
@@ -507,7 +557,7 @@ func travel_to(id: String) -> bool:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.target == player:
 			e._lose_target()
-	player.position = w.position + Vector2(0, 60)
+	teleport(w.position + Vector2(0, 60))
 	player.velocity = Vector2.ZERO
 	travel_cd = 30.0
 	float_text(player.position + Vector2(0, -40), "Gereist", Color(0.6, 0.8, 1.0), 16)
@@ -551,7 +601,9 @@ func adapt_text() -> String:
 
 
 func zone_name() -> String:
-	return Data.ZONES[maxi(current_zone, 0)]["name"]
+	if world.level_at(player.position) <= 0:
+		return "Dorf Morgenrot"
+	return world.biome_name(player.position)
 
 
 # ---------- Angriffs-Plätze (max. 2 Monster greifen den Helden gleichzeitig an) ----------
@@ -887,7 +939,7 @@ func _run_autotest() -> void:
 	player.path_slots = ["", "", "", ""]
 	player.ab = Abilities.new(player)
 	print("=== Berufe ===")
-	_check(world.herbs.size() > 40, "Kräuter in der Welt verteilt (%d)" % world.herbs.size())
+	_check(world.herbs.size() > 20, "Kräuter in der Welt verteilt (%d)" % world.herbs.size())
 	var hi := -1
 	for i in world.herbs.size():
 		if world.herbs[i][1] == "heilkraut":
@@ -1043,7 +1095,7 @@ func _run_autotest() -> void:
 	village["nahrung"] = 40
 	player.position = world.camp_pos + Vector2(60, 40)
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
-	player.position = Vector2(1250, world.road_y(1250))
+	teleport(test_spot(2600.0))
 	bot_phase = "fight"
 	bot_t = 0.0
 	await get_tree().create_timer(90.0, true, true).timeout
@@ -1051,7 +1103,7 @@ func _run_autotest() -> void:
 	player.level = 22
 	player.max_hp = 450.0
 	player.hp = 450.0
-	player.position = world.dragon_pos + Vector2(-380, 0)
+	teleport(world.dragon_pos + Vector2(-380, 0))
 	var st0: Dictionary = style.duplicate()
 	await get_tree().create_timer(20.0, true, true).timeout
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -1068,10 +1120,11 @@ func _run_autotest() -> void:
 	_check(player.exhausted_t > 0.0, "Erschöpfung nach Rettung")
 	print("=== Wegsteine und Reisen ===")
 	var enemies_before: int = get_tree().get_nodes_in_group("enemies").size()
-	var ws = world.waystone_by_id("horst")
+	var ws = world.nearest_waystones(world.camp_pos, 1)[0]
+	var ws_id: String = ws.id
 	ws.active = false
 	_check(near_waystone() == null or near_waystone() != ws, "Inaktiver Wegstein zählt nicht als Reiseziel")
-	player.position = ws.position + Vector2(20, 0)
+	teleport(ws.position + Vector2(20, 0))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_check(ws.active, "Wegstein wird durch Berühren aktiviert")
@@ -1096,10 +1149,10 @@ func _run_autotest() -> void:
 	player.level = 99
 	player.skills["schwert"]["lvl"] = 1
 	village["holz"] = 0
-	world.waystone_by_id("horst").active = false
+	world.waystone_by_id(ws_id).active = false
 	_check(Save.read(self, tp), "Spielstand wird gelesen")
 	_check(player.level == lv and player.skills["schwert"]["lvl"] == sw and village["holz"] == holz, "Stufe, Fertigkeit und Dorf korrekt geladen")
-	_check(world.waystone_by_id("horst").active, "Aktivierte Wegsteine werden geladen")
+	_check(world.waystone_by_id(ws_id).active, "Aktivierte Wegsteine werden geladen")
 	_check(player.gold == g_save and player.inventory.size() == inv_n and player.weapon() != null and player.weapon()["id"] == wpn, "Gold, Inventar und Waffe werden geladen")
 	Save.delete(tp)
 	print("=== Menü und Einstellungen ===")
@@ -1155,7 +1208,7 @@ func _run_autotest() -> void:
 	print("Monster pro Zone: ", zone_counts, "  Monster gesamt: ", get_tree().get_nodes_in_group("enemies").size())
 	_check(village["holz"] > 0 and village["nahrung"] > 0, "Dorfbewohner sammeln Holz und Nahrung")
 	_check(kills > 3, "Bot konnte Monster besiegen")
-	_check(enemies_before > 60, "Welt bleibt voller Monster (%d)" % enemies_before)
+	_check(enemies_before > 20, "Rund um den Helden leben Monster (%d)" % enemies_before)
 	print("FEHLER: ", errors.size())
 	get_tree().quit(1 if errors.size() > 0 else 0)
 
@@ -1209,6 +1262,27 @@ func _shot(name: String) -> void:
 
 
 # Nur die Fähigkeits-Effekte fotografieren (godot -- --vfx)
+# Einen Punkt einer bestimmten Landschaft suchen (nächstgelegen zum Dorf)
+func _find_biome(bset: Array) -> Vector2:
+	var best := Vector2.INF
+	var bd := INF
+	var b: Rect2 = world.bounds
+	var step := 3000.0
+	var y := b.position.y + step
+	while y < b.end.y:
+		var x := b.position.x + step
+		while x < b.end.x:
+			var p := Vector2(x, y)
+			if int(world.biome_at(p)) in bset:
+				var d := p.distance_to(world.camp_pos)
+				if d < bd and d > 3500.0:
+					bd = d
+					best = p
+			x += step
+		y += step
+	return best
+
+
 func _run_vfx_shots() -> void:
 	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir() + "/shots")
 	view3d.time_of_day = 0.5
@@ -1216,7 +1290,7 @@ func _run_vfx_shots() -> void:
 	if creation.open:
 		creation.finish()
 	hud.help_open = false
-	player.position = Vector2(1500, world.road_y(1500))
+	teleport(test_spot(2400.0))
 	for sk in ["schwert", "zweihand", "dolch"]:
 		if player.skills.has(sk):
 			player.skills[sk]["lvl"] = 12
@@ -1290,18 +1364,25 @@ func _run_shots() -> void:
 	view3d.time_of_day = 0.45
 	autotest = true
 	bot_phase = "fight"
-	player.position = Vector2(1300, world.road_y(1300))
+	teleport(test_spot(2600.0))
 	await get_tree().create_timer(5.0).timeout
 	await _shot("3_waldrand_kampf")
 	await get_tree().create_timer(3.0).timeout
 	await _shot("4_waldrand_kampf2")
-	player.position = Vector2(3000, world.road_y(3000))
-	await get_tree().create_timer(4.0).timeout
-	await _shot("5_dunkelwald")
+	var vis := 0
+	for bset in [[WorldGenRef.WALD, WorldGenRef.DUNKELWALD], [WorldGenRef.WUESTE], [WorldGenRef.SCHNEE, WorldGenRef.TAIGA], [WorldGenRef.SUMPF, WorldGenRef.DSCHUNGEL], [WorldGenRef.STRAND]]:
+		var bp := _find_biome(bset)
+		if bp == Vector2.INF:
+			continue
+		vis += 1
+		teleport(bp)
+		_clear_enemies_near(bp, 500.0)
+		await get_tree().create_timer(2.5).timeout
+		await _shot("5_landschaft_%d_%s" % [vis, world.biome_name(bp)])
 	player.level = 22
 	player.max_hp = 450.0
 	player.hp = 450.0
-	player.position = world.dragon_pos + Vector2(-330, 0)
+	teleport(world.dragon_pos + Vector2(-330, 0))
 	await get_tree().create_timer(2.5).timeout
 	await _shot("6_drache")
 	await get_tree().create_timer(1.2).timeout
@@ -1314,10 +1395,11 @@ func _run_shots() -> void:
 	get_tree().paused = false
 	autotest = false
 	bot_phase = ""
-	world.activate_waystone("waldrand", false)
-	world.activate_waystone("dunkelwald", false)
-	_clear_enemies_near(world.waystone_by_id("dunkelwald").position, 900.0)
-	player.position = world.waystone_by_id("dunkelwald").position + Vector2(30, 40)
+	var near_ws: Array = world.nearest_waystones(world.camp_pos, 3)
+	for nw in near_ws:
+		world.activate_waystone(nw.id, false)
+	teleport(near_ws[0].position + Vector2(30, 40))
+	_clear_enemies_near(near_ws[0].position, 900.0)
 	await get_tree().create_timer(1.0).timeout
 	await _shot("9_wegstein")
 	hud._open_map()
@@ -1381,7 +1463,7 @@ func _run_shots() -> void:
 	player.position = world.camp_pos + Vector2(60, 60)
 	await get_tree().create_timer(1.0).timeout
 	await _shot("19_held_im_dorf")
-	player.position = Vector2(1500, world.road_y(1500))
+	teleport(test_spot(2400.0))
 	_clear_enemies_near(player.position, 600.0)
 	player.skills["schwert"]["lvl"] = 4
 	for i in 4:

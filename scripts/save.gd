@@ -6,7 +6,7 @@ const Data = preload("res://scripts/data.gd")
 const HeroLook = preload("res://scripts/hero_look.gd")
 
 const PATH := "user://spielstand.json"
-const VERSION := 2
+const VERSION := 3
 static var last_time_of_day := 0.3
 
 
@@ -38,6 +38,7 @@ static func collect(main) -> Dictionary:
 			"max_hp": n.max_hp, "kills": n.kills}
 	return {
 		"version": VERSION,
+		"world_seed": main.world.world_seed,
 		"saved_at": Time.get_datetime_string_from_system(false, true),
 		"playtime": main.playtime,
 		"player": {
@@ -71,6 +72,16 @@ static func write(main, path: String = PATH) -> bool:
 	return true
 
 
+# Welt-Seed aus dem Spielstand (0 = kein Spielstand oder alte Version ohne Seed)
+static func peek_seed(path: String = PATH) -> int:
+	if not FileAccess.file_exists(path):
+		return 0
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary):
+		return 0
+	return int(data.get("world_seed", 0))
+
+
 static func exists(path: String = PATH) -> bool:
 	return FileAccess.file_exists(path)
 
@@ -92,6 +103,8 @@ static func read(main, path: String = PATH) -> bool:
 	var p = main.player
 	var pd: Dictionary = data["player"]
 	p.position = _to_v2(pd.get("pos"), p.position)
+	if int(data.get("version", 1)) < 3:
+		p.position = main.world.camp_pos + Vector2(60, 40)   # alte Karte gibt es nicht mehr
 	p.level = int(pd.get("level", 1))
 	p.xp = float(pd.get("xp", 0.0))
 	p.display_name = str(pd.get("name", p.display_name))

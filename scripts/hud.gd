@@ -277,12 +277,17 @@ func _map_input(ev: InputEvent) -> void:
 
 
 func _map_rect(vs: Vector2) -> Rect2:
-	var w := minf(vs.x - 120.0, (vs.y - 190.0) * 2.0)
-	return Rect2(vs.x / 2 - w / 2, 92, w, w / 2.0)
+	var w := minf(vs.x - 120.0, (vs.y - 190.0) * 4.0 / 3.0)
+	return Rect2(vs.x / 2 - w / 2, 92, w, w * 0.75)
 
 
 func _map_pos(mr: Rect2, world_pos: Vector2) -> Vector2:
-	return mr.position + Vector2(world_pos.x / Data.MAP_W * mr.size.x, world_pos.y / Data.MAP_H * mr.size.y)
+	var b: Rect2 = main.world.bounds
+	return mr.position + (world_pos - b.position) / b.size * mr.size
+
+
+var map_tex: ImageTexture
+var map_tex_seed := -1
 
 
 func _draw_map(vs: Vector2) -> void:
@@ -290,23 +295,13 @@ func _draw_map(vs: Vector2) -> void:
 	var mr := _map_rect(vs)
 	_panel(mr.grow(30).grow_side(SIDE_TOP, 34).grow_side(SIDE_BOTTOM, 58))
 	_t(Vector2(0, mr.position.y - 28), "W E L T K A R T E", 22, GOLD, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
-	# Zonen
-	for z in Data.ZONES.size():
-		var zd: Dictionary = Data.ZONES[z]
-		var a := _map_pos(mr, Vector2(zd["x0"], 0))
-		var b := _map_pos(mr, Vector2(zd["x1"], Data.MAP_H))
-		draw_rect(Rect2(a, b - a), Color(zd["color"]).lightened(0.12))
-		if z > 0:
-			draw_line(Vector2(a.x, mr.position.y), Vector2(a.x, mr.end.y), Color(0, 0, 0, 0.35), 2)
-		_to(Vector2(a.x, mr.position.y + 24), zd["name"], 14, TXT, HORIZONTAL_ALIGNMENT_CENTER, b.x - a.x)
-		_to(Vector2(a.x, mr.position.y + 42), zd["sub"], 11, Color(TXT, 0.75), HORIZONTAL_ALIGNMENT_CENTER, b.x - a.x)
-	# Weg
-	var pts := PackedVector2Array()
-	var x := 0.0
-	while x <= Data.MAP_W:
-		pts.append(_map_pos(mr, Vector2(x, main.world.road_y(x))))
-		x += 80.0
-	draw_polyline(pts, Color(0.55, 0.47, 0.34), 4.0)
+	# Bild der ganzen erzeugten Welt
+	if map_tex == null or map_tex_seed != main.world.world_seed:
+		map_tex = ImageTexture.create_from_image(main.world.overview)
+		map_tex_seed = main.world.world_seed
+	draw_texture_rect(map_tex, mr, false)
+	draw_rect(mr, Color(0.1, 0.08, 0.05), false, 2.0)
+	_to(Vector2(mr.position.x + 8, mr.end.y - 20), "Welt-Seed %d  ·  32 × 24 km" % main.world.world_seed, 12, Color(TXT, 0.85))
 	# Dorf, Drache
 	var vp := _map_pos(mr, main.world.camp_pos)
 	draw_circle(vp, 10, Color(0.85, 0.55, 0.25))
@@ -328,8 +323,7 @@ func _draw_map(vs: Vector2) -> void:
 			draw_arc(wp, 8, 0, TAU, 16, Color(0.9, 0.95, 1.0), 1.5)
 			_to(wp + Vector2(-80, 26), w.stone_name.replace("Wegstein ", ""), 12, Color(0.75, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 160)
 		else:
-			draw_circle(wp, 6, Color(0.35, 0.35, 0.38))
-			_to(wp + Vector2(-80, 24), "?", 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, 160)
+			draw_circle(wp, 2.5, Color(0.15, 0.15, 0.18, 0.7))
 	# Held (Pfeil in Blickrichtung)
 	var p = main.player
 	var pp := _map_pos(mr, p.position)

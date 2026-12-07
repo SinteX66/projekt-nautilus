@@ -1,7 +1,26 @@
-# Die Karte: Zonen, Bäume, Ruinen, das Dorf. Alles mit Platzhalter-Grafik gezeichnet.
+# Die Welt: zufällig erzeugt (worldgen.gd), riesig (32 × 24 km) und in Stücken geladen.
+# Das Dorf liegt immer an derselben Spielposition; die erzeugte Welt wird so verschoben,
+# dass der gefundene Startplatz genau unter dem Dorf liegt.
 extends Node2D
 
 const Data = preload("res://scripts/data.gd")
+const WorldGen = preload("res://scripts/worldgen.gd")
+const CHUNK := 32                    # Felder pro Stück (32 × 64 px = 2048 px = 64 m)
+const CHUNK_PX := 2048.0
+const LOAD_R := 1                    # Stücke rund um den Helden (1 = 3×3)
+const VILLAGE_R := 900.0             # um das Dorf herum keine wilde Natur
+
+signal chunk_loaded(key: Vector2i, data: Dictionary)
+signal chunk_unloaded(key: Vector2i)
+
+var gen                               # WorldGen
+var world_seed := 1
+var origin := Vector2.ZERO            # Spiel-Pixel + origin = Generator-Pixel
+var bounds := Rect2()                 # Weltgrenzen in Spiel-Pixeln
+var chunks := {}                      # Vector2i -> Daten
+var chunk_queue := []                 # noch zu ladende Stücke
+var overview: Image                   # Übersichtskarte (1 Pixel = 32 Felder)
+const OVERVIEW_STEP := 32
 
 var obstacles := []      # [Position, Radius, Art]
 var chop_trees := []     # Bäume, die der Holzfäller fällt
@@ -9,11 +28,9 @@ var bushes := []         # Beerensträucher für die Sammlerin
 var herbs := []          # Kräuter: [Position, Kraut-ID, Nachwachs-Zeit (0 = da)]
 var stations := {}       # Handwerk im Dorf: "alchemie"/"schmieden" -> Position
 var houses := []         # Rect2
-var deco := []           # [Position, Größe, Farbe, Art]
-var ruin_walls := []     # Rect2
 var camp_pos := Vector2(520, 1600)
 var storage_pos := Vector2(390, 1480)
-var dragon_pos := Vector2(5900, 1600)
+var dragon_pos := Vector2(5900, 1600)   # wird beim Bauen der Welt in ein fernes Gebirge gelegt
 var waystones := []      # Waystone-Knoten (siehe unten)
 var rng := RandomNumberGenerator.new()
 
@@ -44,7 +61,8 @@ class Waystone extends Node2D:
 	func _process(delta: float) -> void:
 		t += delta
 		flash = maxf(0.0, flash - delta)
-		queue_redraw()
+		if is_visible_in_tree():
+			queue_redraw()
 	func _draw() -> void:
 		draw_set_transform(Vector2(0, 14), 0, Vector2(1, 0.4))
 		draw_circle(Vector2.ZERO, 34, Color(0, 0, 0, 0.35))
@@ -68,21 +86,21 @@ class Waystone extends Node2D:
 		draw_string(f, Vector2(-90, 40), stone_name, HORIZONTAL_ALIGNMENT_CENTER, 180, 12, Color(0.75, 0.85, 1.0) if active else Color(0.7, 0.7, 0.7, 0.8))
 
 
-func zone_at(x: float) -> int:
-	for i in Data.ZONES.size():
-		if x < Data.ZONES[i]["x1"]:
-			return i
-	return Data.ZONES.size() - 1
-
-
 func road_y(x: float) -> float:
 	return 1600.0 + sin(x / 520.0) * 140.0 + sin(x / 210.0) * 40.0
 
 
-func build() -> void:
+func build(s: int = 1) -> void:
 	rng.seed = 1337
 	z_index = -10
-	_walls()
+	world_seed = s
+	gen = WorldGen.new(s)
+	var st: Vector2i = gen.find_start()
+	# Raster genau ausrichten: Spiel-Felder = Generator-Felder
+	var camp_tile := Vector2(floorf(camp_pos.x / WorldGen.TILE), floorf(camp_pos.y / WorldGen.TILE)) * WorldGen.TILE
+	origin = Vector2(st) * WorldGen.TILE - camp_tile
+	bounds = Rect2(-origin, Vector2(WorldGen.W, WorldGen.H) * WorldGen.TILE)
+	_edge_walls()
 	# Dorf
 	houses = [Rect2(230, 1290, 130, 95), Rect2(610, 1300, 150, 105), Rect2(270, 1760, 130, 95), Rect2(640, 1770, 125, 95)]
 	for h in houses:
@@ -90,13 +108,6 @@ func build() -> void:
 	var fire := Campfire.new()
 	fire.position = camp_pos
 	add_child(fire)
-	# Wegsteine (Dorf ist von Anfang an aktiv)
-	for w in Data.WAYSTONES:
-		var wx: float = w[2]
-		var wy: float = road_y(wx) + float(w[3])
-		if w[0] == "dorf":
-			wy = camp_pos.y + float(w[3])
-		_add_waystone(w[0], w[1], Vector2(wx, wy), w[4])
 	# Bäume für den Holzfäller (nah am Dorf)
 	for i in 9:
 		var p := Vector2(rng.randf_range(760, 960), rng.randf_range(1150, 2050))
@@ -108,59 +119,274 @@ func build() -> void:
 		bushes.append(Vector2(rng.randf_range(120, 480), rng.randf_range(1080, 2120)))
 	# Handwerksplätze im Dorf
 	stations = {"alchemie": Vector2(300, 1430), "schmieden": Vector2(700, 1450)}
-	for st in stations.values():
-		_add_obstacle(st, 14, "station")
-	# Wald und Gelände pro Zone
-	var counts := [0, 80, 150, 70, 55]
-	for z in range(1, Data.ZONES.size()):
-		var zd: Dictionary = Data.ZONES[z]
-		var placed := 0
-		var tries := 0
-		while placed < counts[z] and tries < 4000:
-			tries += 1
-			var p := Vector2(rng.randf_range(zd["x0"] + 20, zd["x1"] - 20), rng.randf_range(80, Data.MAP_H - 80))
-			if abs(p.y - road_y(p.x)) < 95:
+	for stp in stations.values():
+		_add_obstacle(stp, 14, "station")
+	_place_waystones()
+	_place_dragon()
+	overview = gen.overview(OVERVIEW_STEP)
+
+
+# Unsichtbare Wände am Weltrand
+func _edge_walls() -> void:
+	var b := bounds
+	_static_rect(Rect2(b.position.x - 100, b.position.y - 100, b.size.x + 200, 100))
+	_static_rect(Rect2(b.position.x - 100, b.end.y, b.size.x + 200, 100))
+	_static_rect(Rect2(b.position.x - 100, b.position.y, 100, b.size.y))
+	_static_rect(Rect2(b.end.x, b.position.y, 100, b.size.y))
+
+
+# ---------- Erzeugte Welt ----------
+func to_gen(p: Vector2) -> Vector2:
+	return p + origin
+
+
+func biome_at(p: Vector2) -> int:
+	if p.distance_squared_to(camp_pos) < VILLAGE_R * VILLAGE_R:
+		return WorldGen.WIESE
+	return gen.biome_at(p + origin)
+
+
+func walkable(p: Vector2) -> bool:
+	return WorldGen.WALKABLE[biome_at(p)]
+
+
+func biome_name(p: Vector2) -> String:
+	return WorldGen.NAMES[biome_at(p)]
+
+
+# Gefahr: Monsterstufe steigt mit dem Abstand zum Dorf (≈ 1 Stufe je 500 m)
+func level_at(p: Vector2) -> int:
+	var d := p.distance_to(camp_pos)
+	if d < 1400.0:
+		return 0
+	return clampi(1 + int((d - 1400.0) / 16000.0), 1, 40)
+
+
+# Gefahren-Ring für Monster-Tabellen (0 = Dorf … 4 = tödlich)
+func zone_at_pos(p: Vector2) -> int:
+	var lv := level_at(p)
+	if lv <= 0:
+		return 0
+	if lv <= 4:
+		return 1
+	if lv <= 9:
+		return 2
+	if lv <= 16:
+		return 3
+	return 4
+
+
+func zone_at(x: float) -> int:
+	return zone_at_pos(Vector2(x, camp_pos.y))
+
+
+# Begehbarer Punkt in einem Ring um eine Mitte
+func land_point(center: Vector2, rmin: float, rmax: float, tries: int = 30) -> Vector2:
+	for i in tries:
+		var p := center + Vector2.RIGHT.rotated(randf() * TAU) * randf_range(rmin, rmax)
+		if bounds.has_point(p) and walkable(p) and not blocked(p):
+			return p
+	return Vector2.INF
+
+
+func _place_waystones() -> void:
+	_add_waystone("dorf", "Wegstein Morgenrot", camp_pos + Vector2(170, -110), true)
+	# alle ≈ 1,6 km ein Wegstein auf festem Land (immer gleich für denselben Seed)
+	var r := RandomNumberGenerator.new()
+	r.seed = world_seed * 7919 + 13
+	var step := 50.0 * CHUNK_PX / 2.0
+	var count := {}
+	var y := bounds.position.y + step * 0.5
+	while y < bounds.end.y:
+		var x := bounds.position.x + step * 0.5
+		while x < bounds.end.x:
+			var base := Vector2(x, y) + Vector2(r.randf_range(-0.3, 0.3), r.randf_range(-0.3, 0.3)) * step
+			x += step
+			if base.distance_to(camp_pos) < step * 0.6:
 				continue
-			if p.distance_to(dragon_pos) < 480:
+			var found := Vector2.INF
+			for k in 12:
+				var q := base + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * step * 0.3
+				var b: int = biome_at(q)
+				if WorldGen.WALKABLE[b] and b != WorldGen.GEBIRGE:
+					found = q
+					break
+			if found == Vector2.INF:
 				continue
-			if _near_obstacle(p, 60) or _near_waystone(p, 90.0):
-				continue
-			var kind := "tree"
-			var r := rng.randf_range(16, 26)
-			if z == 2:
-				kind = "darktree"
-			elif z == 3:
-				kind = "pillar" if rng.randf() < 0.5 else "deadtree"
-				r = rng.randf_range(14, 22)
-			elif z == 4:
-				kind = "rock"
-				r = rng.randf_range(20, 38)
-			_add_obstacle(p, r, kind)
-			placed += 1
-	# Ruinenmauern
-	for i in 14:
-		var p := Vector2(rng.randf_range(3900, 5100), rng.randf_range(200, Data.MAP_H - 200))
-		if abs(p.y - road_y(p.x)) < 140:
+			var bn: String = biome_name(found)
+			count[bn] = int(count.get(bn, 0)) + 1
+			var id := "ws_%d_%d" % [int(found.x / 1000.0), int(found.y / 1000.0)]
+			_add_waystone(id, "Wegstein %s %s" % [bn, _roman(int(count[bn]))], found, false)
+		y += step
+
+
+static func _roman(n: int) -> String:
+	var vals := [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]
+	var out := ""
+	var k := n
+	for v in vals:
+		while k >= int(v[0]):
+			out += str(v[1])
+			k -= int(v[0])
+	return out
+
+
+# Drachenhorst: ein hohes Gebirge weit weg vom Dorf
+func _place_dragon() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = world_seed * 31 + 7
+	var best := camp_pos + Vector2(120000, 0)
+	var best_e := -INF
+	for i in 1500:
+		var p := Vector2(r.randf_range(bounds.position.x, bounds.end.x), r.randf_range(bounds.position.y, bounds.end.y))
+		var d := p.distance_to(camp_pos)
+		if d < 110000.0 or d > 260000.0:
 			continue
-		if _near_waystone(p, 320.0):
+		var g := p + origin
+		var e: float = gen.elevation(g.x / WorldGen.TILE, g.y / WorldGen.TILE)
+		if e > best_e and e < 0.6 and WorldGen.WALKABLE[biome_at(p)]:
+			best_e = e
+			best = p
+	dragon_pos = best
+
+
+# ---------- Stücke laden ----------
+func chunk_of(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / CHUNK_PX), floori(p.y / CHUNK_PX))
+
+
+# Jedes Bild: Stücke rund um den Helden anfordern, weit entfernte entladen
+func update_chunks(center: Vector2, budget: int = 1) -> void:
+	var c := chunk_of(center)
+	var want := {}
+	for dy in range(-LOAD_R, LOAD_R + 1):
+		for dx in range(-LOAD_R, LOAD_R + 1):
+			var k := c + Vector2i(dx, dy)
+			want[k] = true
+			if not chunks.has(k) and not chunk_queue.has(k):
+				chunk_queue.append(k)
+	chunk_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a - c).length_squared() < (b - c).length_squared())
+	var n := 0
+	while chunk_queue.size() > 0 and n < budget:
+		var k: Vector2i = chunk_queue.pop_front()
+		if not want.has(k) or chunks.has(k):
 			continue
-		var horizontal := rng.randf() < 0.5
-		var r := Rect2(p, Vector2(rng.randf_range(120, 260), 22) if horizontal else Vector2(22, rng.randf_range(120, 260)))
-		ruin_walls.append(r)
-		_static_rect(r)
-	# Dekoration (Gras, Steine, Knochen, Lava)
-	for i in 3200:
-		var p := Vector2(rng.randf_range(0, Data.MAP_W), rng.randf_range(0, Data.MAP_H))
-		var z := zone_at(p.x)
-		var col: Color = Data.ZONES[z]["color"].lightened(rng.randf_range(0.05, 0.2))
-		var kind := "grass"
-		if z >= 3 and rng.randf() < 0.25:
-			kind = "bone"
-			col = Color(0.75, 0.72, 0.65)
-		if z == 4 and rng.randf() < 0.12:
-			kind = "lava"
-			col = Color(1.0, 0.35, 0.08)
-		deco.append([p, rng.randf_range(2, 5), col, kind])
+		_load_chunk(k)
+		n += 1
+	for k in chunks.keys():
+		var dk: Vector2i = k - c
+		if absi(dk.x) > LOAD_R + 1 or absi(dk.y) > LOAD_R + 1:
+			_unload_chunk(k)
+
+
+func load_all_now(center: Vector2) -> void:
+	update_chunks(center, 99)
+
+
+# Pflanzen- und Felsdichte je Landschaft: [Art, Wahrscheinlichkeit pro Feld, Radius (0 = begehbar)]
+const PROPS := {
+	WorldGen.WIESE: [["oak", 0.010, 18.0], ["bush", 0.015, 0.0], ["grass", 0.05, 0.0]],
+	WorldGen.WALD: [["tree", 0.075, 16.0], ["grass", 0.04, 0.0], ["bush", 0.01, 0.0]],
+	WorldGen.DUNKELWALD: [["darktree", 0.10, 17.0], ["grass", 0.02, 0.0], ["bones", 0.002, 0.0]],
+	WorldGen.SUMPF: [["swamptree", 0.04, 14.0], ["reed", 0.08, 0.0]],
+	WorldGen.STEPPE: [["deadtree", 0.006, 12.0], ["grass", 0.06, 0.0], ["rock", 0.006, 14.0]],
+	WorldGen.WUESTE: [["cactus", 0.01, 10.0], ["rock", 0.006, 16.0], ["bones", 0.004, 0.0]],
+	WorldGen.DSCHUNGEL: [["jungletree", 0.11, 17.0], ["grass", 0.05, 0.0]],
+	WorldGen.TAIGA: [["snowtree", 0.08, 16.0]],
+	WorldGen.TUNDRA: [["rock", 0.01, 14.0], ["snowtree", 0.01, 16.0], ["grass", 0.02, 0.0]],
+	WorldGen.SCHNEE: [["snowtree", 0.012, 16.0], ["snowrock", 0.01, 16.0]],
+	WorldGen.GEBIRGE: [["rock", 0.07, 20.0]],
+	WorldGen.STRAND: [["rock", 0.004, 12.0]],
+	WorldGen.EIS: [["snowrock", 0.004, 14.0]],
+}
+# Kräuter je Landschaft
+const BIOME_HERB := {
+	WorldGen.WIESE: "heilkraut", WorldGen.WALD: "heilkraut", WorldGen.TAIGA: "heilkraut", WorldGen.STEPPE: "heilkraut",
+	WorldGen.DUNKELWALD: "schattenmoos", WorldGen.SUMPF: "schattenmoos", WorldGen.DSCHUNGEL: "schattenmoos",
+	WorldGen.WUESTE: "feuerbluete", WorldGen.GEBIRGE: "feuerbluete", WorldGen.TUNDRA: "feuerbluete",
+}
+var herb_uid := 0
+
+
+func _load_chunk(k: Vector2i) -> void:
+	var o := Vector2(k) * CHUNK_PX
+	var T := float(WorldGen.TILE)
+	# Landschaft je Feld, mit 1 Feld Rand (für weiche Übergänge im Boden)
+	var bio := PackedByteArray()
+	bio.resize(34 * 34)
+	for j in 34:
+		for i in 34:
+			bio[j * 34 + i] = biome_at(o + Vector2((i - 1) * T + T * 0.5, (j - 1) * T + T * 0.5))
+	var body := StaticBody2D.new()
+	body.collision_layer = 1
+	body.position = o
+	# Wasser und Gipfel: Reihen zu Rechtecken zusammenfassen
+	for j in CHUNK:
+		var i := 0
+		while i < CHUNK:
+			if WorldGen.WALKABLE[bio[(j + 1) * 34 + i + 1]]:
+				i += 1
+				continue
+			var i0 := i
+			while i < CHUNK and not WorldGen.WALKABLE[bio[(j + 1) * 34 + i + 1]]:
+				i += 1
+			var cs := CollisionShape2D.new()
+			var sh := RectangleShape2D.new()
+			sh.size = Vector2((i - i0) * T, T)
+			cs.shape = sh
+			cs.position = Vector2((i0 + i) * 0.5 * T, (j + 0.5) * T)
+			body.add_child(cs)
+	# Pflanzen und Felsen (für denselben Seed immer gleich)
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(Vector3i(k.x, k.y, world_seed))
+	var props := []
+	var obst := []
+	var my_herbs := []
+	for j in CHUNK:
+		for i in CHUNK:
+			var b: int = bio[(j + 1) * 34 + i + 1]
+			var roll := r.randf()
+			var jit := Vector2(r.randf_range(-24, 24), r.randf_range(-24, 24))
+			var p := o + Vector2((i + 0.5) * T, (j + 0.5) * T) + jit
+			if p.distance_squared_to(camp_pos) < VILLAGE_R * VILLAGE_R or p.distance_squared_to(dragon_pos) < 450.0 * 450.0:
+				continue
+			if not PROPS.has(b):
+				continue
+			var acc := 0.0
+			for row in PROPS[b]:
+				acc += float(row[1])
+				if roll < acc:
+					var rad: float = row[2]
+					if rad > 0.0 and _near_waystone(p, 80.0):
+						break
+					props.append([p, row[0], rad, r.randf()])
+					if rad > 0.0:
+						obst.append([p, rad])
+						var cs := CollisionShape2D.new()
+						var sh := CircleShape2D.new()
+						sh.radius = rad * 0.75
+						cs.shape = sh
+						cs.position = p - o
+						body.add_child(cs)
+					break
+			if roll > 0.9965 and BIOME_HERB.has(b):
+				herb_uid += 1
+				var hb := [p + Vector2(20, 10), BIOME_HERB[b], 0.0, herb_uid]
+				herbs.append(hb)
+				my_herbs.append(hb)
+	add_child(body)
+	var data := {"biomes": bio, "props": props, "obst": obst, "body": body, "herbs": my_herbs}
+	chunks[k] = data
+	chunk_loaded.emit(k, data)
+
+
+func _unload_chunk(k: Vector2i) -> void:
+	var data: Dictionary = chunks[k]
+	for hb in data["herbs"]:
+		herbs.erase(hb)
+	(data["body"] as Node).queue_free()
+	chunks.erase(k)
+	chunk_unloaded.emit(k)
 
 
 func _add_waystone(id: String, n: String, p: Vector2, on: bool) -> void:
@@ -187,6 +413,16 @@ func waystone_by_id(id: String):
 	return null
 
 
+# Die n-nächsten Wegsteine zu einem Punkt (ohne Dorf)
+func nearest_waystones(p: Vector2, n: int) -> Array:
+	var list := []
+	for w in waystones:
+		if w.id != "dorf":
+			list.append(w)
+	list.sort_custom(func(a, b) -> bool: return a.position.distance_squared_to(p) < b.position.distance_squared_to(p))
+	return list.slice(0, n)
+
+
 # Gibt true zurück, wenn der Stein neu aktiviert wurde.
 func activate_waystone(id: String, effect: bool) -> bool:
 	var w = waystone_by_id(id)
@@ -196,15 +432,6 @@ func activate_waystone(id: String, effect: bool) -> bool:
 	if effect:
 		w.flash = 1.2
 	return true
-
-
-func _walls() -> void:
-	var w := Data.MAP_W
-	var h := Data.MAP_H
-	_static_rect(Rect2(-100, -100, w + 200, 100))
-	_static_rect(Rect2(-100, h, w + 200, 100))
-	_static_rect(Rect2(-100, 0, 100, h))
-	_static_rect(Rect2(w, 0, 100, h))
 
 
 # Haus mit vier Wänden und einer Tür vorne (unten), damit man hineingehen kann
@@ -280,70 +507,35 @@ func blocked(p: Vector2) -> bool:
 	for o in obstacles:
 		if p.distance_squared_to(o[0]) < o[1] * o[1] * 0.5:
 			return true
-	for r in ruin_walls:
-		if r.has_point(p):
-			return true
+	var ck: Vector2i = chunk_of(p)
+	if chunks.has(ck):
+		for o in chunks[ck]["obst"]:
+			if p.distance_squared_to(o[0]) < o[1] * o[1] * 0.5:
+				return true
 	return false
 
 
-# Kräuter verteilen (nach dem Wald, damit sie nicht in Bäumen stehen)
+# Kräuter rund ums Dorf (draußen wachsen sie in den geladenen Stücken)
 func place_herbs() -> void:
-	herbs.clear()
-	for z in Data.HERBS:
-		for row in Data.HERBS[z]:
-			for i in int(row[1]):
-				var p := random_point(int(z))
-				if int(z) == 0:
-					p = Vector2(rng.randf_range(80, 940), rng.randf_range(1000, 2200))
-					if _near_obstacle(p, 30) or blocked(p):
-						continue
-				herbs.append([p, row[0], 0.0])
+	for row in Data.HERBS[0]:
+		for i in int(row[1]) + 4:
+			var p := Vector2(camp_pos.x + rng.randf_range(-440, 420), camp_pos.y + rng.randf_range(-600, 600))
+			if _near_obstacle(p, 30) or blocked(p):
+				continue
+			herb_uid += 1
+			herbs.append([p, row[0], 0.0, herb_uid])
 
 
+# Zufälliger begehbarer Punkt in einem Gefahren-Ring (0 = Dorf … 4 = tödlich)
+const RING_DIST := [[200.0, 800.0], [2000.0, 30000.0], [70000.0, 110000.0], [140000.0, 200000.0], [220000.0, 300000.0]]
 func random_point(z: int) -> Vector2:
-	var zd: Dictionary = Data.ZONES[z]
-	for i in 40:
-		var p := Vector2(rng.randf_range(zd["x0"] + 60, zd["x1"] - 60), rng.randf_range(120, Data.MAP_H - 120))
-		if not _near_obstacle(p, 30) and not blocked(p):
-			return p
-	return Vector2((zd["x0"] + zd["x1"]) * 0.5, road_y((zd["x0"] + zd["x1"]) * 0.5))
+	var rd: Array = RING_DIST[clampi(z, 0, 4)]
+	var p := land_point(camp_pos, rd[0], rd[1], 80)
+	return p if p != Vector2.INF else camp_pos + Vector2(200, 0)
 
 
+# Alte Draufsicht (F3): nur das Dorf
 func _draw() -> void:
-	# Boden der Zonen mit weichem Übergang
-	for z in Data.ZONES.size():
-		var zd: Dictionary = Data.ZONES[z]
-		draw_rect(Rect2(zd["x0"], 0, zd["x1"] - zd["x0"], Data.MAP_H), zd["color"])
-		if z > 0:
-			var prev: Color = Data.ZONES[z - 1]["color"]
-			for s in 12:
-				var f := float(s) / 12.0
-				draw_rect(Rect2(zd["x0"] - 120 + s * 20, 0, 20, Data.MAP_H), prev.lerp(zd["color"], f))
-	# Weg
-	var pts := PackedVector2Array()
-	var x := 0.0
-	while x <= Data.MAP_W:
-		pts.append(Vector2(x, road_y(x)))
-		x += 40.0
-	draw_polyline(pts, Color(0.32, 0.27, 0.2), 64.0)
-	draw_polyline(pts, Color(0.38, 0.32, 0.24), 44.0)
-	# Dekoration
-	for d in deco:
-		match d[3]:
-			"grass":
-				draw_line(d[0], d[0] + Vector2(-2, -d[1] * 1.6), d[2], 1.5)
-				draw_line(d[0], d[0] + Vector2(2, -d[1] * 1.4), d[2], 1.5)
-			"bone":
-				draw_line(d[0], d[0] + Vector2(d[1] * 2.0, 1), d[2], 2.0)
-			"lava":
-				draw_circle(d[0], d[1] * 3.0, Color(1.0, 0.3, 0.05, 0.18))
-				draw_circle(d[0], d[1] * 1.4, d[2])
-	# Drachenhorst-Arena
-	draw_circle(dragon_pos, 430, Color(0.12, 0.07, 0.06))
-	draw_arc(dragon_pos, 430, 0, TAU, 64, Color(0.4, 0.15, 0.08), 6)
-	for i in 18:
-		var a := float(i) / 18.0 * TAU
-		draw_line(dragon_pos + Vector2.RIGHT.rotated(a) * 300, dragon_pos + Vector2.RIGHT.rotated(a + 0.1) * 340, Color(0.8, 0.78, 0.7), 4)
 	# Dorf
 	draw_circle(camp_pos, 380, Color(0.3, 0.38, 0.22, 0.5))
 	for b in bushes:
@@ -364,11 +556,6 @@ func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	draw_string(f, storage_pos + Vector2(-40, 44), "Lager", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color(0.9, 0.85, 0.7))
 	draw_string(f, camp_pos + Vector2(-150, -230), "DORF MORGENROT", HORIZONTAL_ALIGNMENT_CENTER, 300, 22, Color(0.95, 0.88, 0.65, 0.7))
-	# Ruinenmauern
-	for r in ruin_walls:
-		draw_rect(Rect2(r.position + Vector2(5, 7), r.size), Color(0, 0, 0, 0.35))
-		draw_rect(r, Color(0.42, 0.4, 0.37))
-		draw_rect(r, Color(0.25, 0.24, 0.22), false, 2)
 	# Hindernisse
 	for o in obstacles:
 		var p: Vector2 = o[0]
