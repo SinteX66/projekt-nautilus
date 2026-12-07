@@ -832,7 +832,7 @@ func _sync_bodies() -> void:
 				ds.flip_h = false
 				ds.texture = dt["south"]
 				ds.offset = Vector2(0, float(dt["h"]) / 2.0 - (float(dt["h"]) - float(dt["foot"])))
-				ds.pixel_size = PX * PL_SCALE * (0.62 if n.is_in_group("npcs") and n.is_child() else 1.0)
+				ds.pixel_size = PX * PL_SCALE * float(RACE_SIZE.get(str(n.race), 1.0)) * (0.62 if n.is_in_group("npcs") and n.is_child() else 1.0)
 				b["h"] = float(dt["foot"]) * ds.pixel_size
 				b["look"] = n.look_key()
 		if not (b.get("dirs", {}) as Dictionary).is_empty():
@@ -868,6 +868,7 @@ func _sync_bodies() -> void:
 
 
 const PL_SCALE := 0.95   # Größe der PixelLab-Figuren
+const RACE_SIZE := {"mensch": 1.0, "elf": 1.04, "zwerg": 0.75, "ork": 1.1}
 
 
 func _dir_key(n) -> String:
