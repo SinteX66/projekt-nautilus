@@ -62,19 +62,39 @@ const ZONES := [
 
 # ---------- Dorfbewohner ----------
 const ROLES := {
-	"holzfaeller": {"name": "Holzfäller", "prof": "Holzfällen", "sprite": ["woodcutter", 2, 1.0],
+	"holzfaeller": {"name": "Holzfäller", "name_w": "Holzfällerin", "prof": "Holzfällen", "sprite": ["woodcutter", 2, 1.0], "cape": 4,
 		"hp": 70.0, "hp_per_level": 8.0, "speed": 85.0, "resource": "holz", "goods": "Holz"},
-	"sammlerin": {"name": "Sammlerin", "prof": "Sammeln", "sprite": ["gatherer", 2, 1.0],
+	"sammlerin": {"name": "Sammler", "name_w": "Sammlerin", "prof": "Sammeln", "sprite": ["gatherer", 2, 1.0], "cape": 1,
 		"hp": 70.0, "hp_per_level": 8.0, "speed": 85.0, "resource": "nahrung", "goods": "Beeren"},
-	"jaeger": {"name": "Jäger", "prof": "Jagd", "sprite": ["hunter", 2, 1.0],
-		"hp": 110.0, "hp_per_level": 14.0, "speed": 112.0, "resource": "", "goods": ""},
+	"jaeger": {"name": "Jäger", "name_w": "Jägerin", "prof": "Jagd", "sprite": ["hunter", 2, 1.0], "cape": 7,
+		"hp": 110.0, "hp_per_level": 14.0, "speed": 112.0, "resource": "nahrung", "goods": "Fleisch"},
+	"bauer": {"name": "Bauer", "name_w": "Bäuerin", "prof": "Ackerbau", "sprite": ["gatherer", 2, 1.0], "cape": 6,
+		"hp": 70.0, "hp_per_level": 8.0, "speed": 82.0, "resource": "nahrung", "goods": "Getreide"},
+	"baumeister": {"name": "Baumeister", "name_w": "Baumeisterin", "prof": "Bauen", "sprite": ["woodcutter", 2, 1.0], "cape": 2,
+		"hp": 80.0, "hp_per_level": 9.0, "speed": 85.0, "resource": "holz", "goods": "Holz"},
+	"kind": {"name": "Junge", "name_w": "Mädchen", "prof": "Spielen", "sprite": ["gatherer", 2, 1.0], "cape": 5,
+		"hp": 30.0, "hp_per_level": 3.0, "speed": 70.0, "resource": "", "goods": ""},
 }
-# Wer im Dorf lebt: [Beruf, Name, Startpunkt]
+# Wer am Anfang im Dorf lebt: [Beruf, Name, Startpunkt, Geschlecht, Alter]
 const VILLAGERS := [
-	["holzfaeller", "Arn", Vector2(430, 1540)],
-	["sammlerin", "Mira", Vector2(350, 1540)],
-	["jaeger", "Brandt", Vector2(900, 1600)],
+	["holzfaeller", "Arn", Vector2(430, 1540), "m", 27],
+	["sammlerin", "Mira", Vector2(350, 1540), "w", 24],
+	["jaeger", "Brandt", Vector2(900, 1600), "m", 31],
+	["holzfaeller", "Lene", Vector2(470, 1660), "w", 22],
+	["bauer", "Hilde", Vector2(560, 1700), "w", 29],
+	["baumeister", "Tomas", Vector2(600, 1520), "m", 34],
+	["sammlerin", "Jorin", Vector2(420, 1700), "m", 20],
+	["jaeger", "Kaja", Vector2(820, 1560), "w", 26],
 ]
+# Namen für Kinder, die im Dorf geboren werden
+const NAMES_M := ["Lukan", "Bero", "Edrik", "Falk", "Gero", "Hagen", "Ivo", "Jaro", "Kilian", "Lior", "Malte", "Niko",
+	"Oskar", "Piet", "Rune", "Sten", "Torben", "Ulrik", "Veit", "Wendel", "Yorick", "Anselm", "Bodo", "Conrad"]
+const NAMES_W := ["Lia", "Bria", "Edda", "Frieda", "Gesa", "Hanna", "Ilka", "Jule", "Kira", "Linnea", "Marit", "Nele",
+	"Ostara", "Petra", "Runa", "Svea", "Tilda", "Ulla", "Vala", "Wilma", "Ylva", "Alva", "Berit", "Cora"]
+const ADULT_AGE := 14.0          # ab diesem Alter arbeiten Kinder mit
+const HOUSE_BEDS := 4
+const BUILD_COST := {"haus": 24, "feld": 6, "mauer": 3}
+const BUILD_NAMES := {"haus": "Wohnhaus", "feld": "Feld", "mauer": "Palisade"}
 
 # ---------- Wegsteine ----------
 # [id, Name, x-Position, Abstand zum Weg (+ unten, − oben), von Anfang an aktiv]

@@ -86,7 +86,7 @@ func setup(m, tid: String, lvl: int, pos: Vector2, pack: int) -> void:
 func _ready() -> void:
 	add_to_group("enemies")
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | 16
 	var cs := CollisionShape2D.new()
 	var c := CircleShape2D.new()
 	c.radius = radius * 0.85

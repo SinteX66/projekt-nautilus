@@ -8,6 +8,7 @@ extends Node3D
 const Data = preload("res://scripts/data.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Vfx = preload("res://scripts/vfx.gd")
+const HeroLook = preload("res://scripts/hero_look.gd")
 const S := 1.0 / 32.0
 const PX := 1.0 / 18.0
 
@@ -32,6 +33,10 @@ var fx_list := []          # kurze Effekte von Fähigkeiten: [Art, a, b, r, Rest
 var loots := {}             # instance_id -> Sprite3D (Beute am Boden)
 var stones := {}            # Wegstein-id -> {"spr", "glow", "light"}
 var tex_cache := {}
+var house_nodes := {}       # Haus-Index -> {"root", "roof_mats", "state", "alpha", "light"}
+var field_nodes := {}       # Feld-Index -> {"root", "crops", "stage", "state"}
+var wall_nodes := {}        # Palisaden-Stück -> {"root", "count"}
+var village_mats := {}
 var deco_sprites := []      # Gras und Kleinkram (bei niedriger Qualität aus)
 var tall := []              # Bäume und Säulen, die durchsichtig werden, wenn sie den Helden verdecken
 var time_of_day := 0.3      # 0 = Mitternacht, 0.25 = Morgen, 0.5 = Mittag, 0.75 = Abend
@@ -409,29 +414,6 @@ func _village() -> void:
 	glow.emission_energy_multiplier = 3.0
 	var door := StandardMaterial3D.new()
 	door.albedo_color = Color(0.16, 0.1, 0.07)
-	for hr in w.houses:
-		var r: Rect2 = hr
-		var size := Vector3(r.size.x * S, 2.6, r.size.y * S)
-		var p := to3(r.get_center())
-		_box(Vector3(size.x, 0.6, size.z), p + Vector3(0, 0.3, 0), stone)
-		_box(Vector3(size.x, size.y - 0.6, size.z), p + Vector3(0, 0.6 + (size.y - 0.6) / 2.0, 0), plank)
-		var pr := MeshInstance3D.new()
-		var pm := PrismMesh.new()
-		pm.size = Vector3(size.x + 0.6, 1.8, size.z + 0.6)
-		pr.mesh = pm
-		pr.position = p + Vector3(0, size.y + 0.9, 0)
-		pr.material_override = roof
-		add_child(pr)
-		var front := p.z + size.z / 2.0 + 0.01
-		_box(Vector3(0.5, 0.5, 0.05), Vector3(p.x - size.x * 0.25, 1.6, front), glow)
-		_box(Vector3(0.5, 0.5, 0.05), Vector3(p.x + size.x * 0.25, 1.6, front), glow)
-		_box(Vector3(0.7, 1.3, 0.05), Vector3(p.x, 1.25, front), door)
-		var l := OmniLight3D.new()
-		l.light_color = Color(1, 0.6, 0.3)
-		l.omni_range = 4.0
-		l.position = Vector3(p.x, 1.6, front + 0.8)
-		add_child(l)
-		night_lights.append(l)
 	# Lager
 	for i in 3:
 		spr("crate", to3(w.storage_pos + Vector2(-22 + i * 22, (i % 2) * 8)), 1, 1.1)
@@ -596,6 +578,7 @@ func _process(delta: float) -> void:
 	_sync_loot()
 	_sync_herbs()
 	_sync_stones()
+	_sync_village(delta)
 	_fade_occluders()
 	_draw_fx()
 	if not get_tree().paused:
@@ -678,6 +661,16 @@ func _sync_bodies() -> void:
 			# Aussehen gewechselt (Charakter-Editor): neues Bild zusammensetzen
 			b["look"] = n.look_key()
 			(b["spr"] as Sprite3D).texture = n.look_texture()
+		elif n.is_in_group("npcs") and "look" in n and not n.look.is_empty() and b.get("look", "") != n.look_key():
+			# Dorfbewohner: eigenes Aussehen; Kinder sind kleiner
+			b["look"] = n.look_key()
+			var ns: Sprite3D = b["spr"]
+			var nt: Texture2D = HeroLook.texture(n.race, n.look)
+			ns.texture = nt
+			ns.hframes = int(Data.PLAYER["sprite"][1])
+			ns.offset = Vector2(0, nt.get_height() / 2.0)
+			ns.pixel_size = PX * (0.62 if n.is_child() else 1.0)
+			b["h"] = nt.get_height() * ns.pixel_size
 		# Weit entfernte Figuren nicht zeichnen (spart Rechenzeit)
 		var far: bool = absf(n.position.x * S - cam_target.x) > 34.0 or absf(n.position.y * S - cam_target.z) > 26.0
 		var sp: Sprite3D = b["spr"]
@@ -735,6 +728,20 @@ func _update_body(n, b: Dictionary) -> void:
 		if n.flash > 0.0:
 			col = Color(2.0, 0.7, 0.7)
 		s.visible = n.visible and not n.downed
+		var lying: bool = "sleeping" in n and n.sleeping
+		if lying:
+			# im Bett: nur sichtbar, wenn der Held im selben Haus ist (Dach ausgeblendet)
+			s.visible = main.settlement != null and main.settlement.house_at(main.player.position) == n.home and n.home >= 0
+			s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			s.rotation = Vector3(-PI / 2.0, 0, 0)
+			s.position = to3(pos + Vector2(0, 14), 0.42)
+			s.frame = 0
+			s.scale = Vector3(0.55, 0.55, 0.55)
+			s.modulate = Color(0.85, 0.85, 0.95)
+			return
+		elif s.billboard != BaseMaterial3D.BILLBOARD_FIXED_Y:
+			s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			s.rotation = Vector3.ZERO
 	else:
 		if n.flash > 0.0:
 			col = Color(2.2, 2.2, 2.2)
@@ -767,6 +774,230 @@ func _update_body(n, b: Dictionary) -> void:
 			lift = maxf(0.0, w) * 0.025
 	s.position.y += lift
 	s.scale = Vector3(sx, squash, 1)
+
+
+# ---------- Dorf: Häuser, Felder, Palisade ----------
+func _vmat(key: String) -> StandardMaterial3D:
+	if village_mats.has(key):
+		return village_mats[key]
+	var m: StandardMaterial3D
+	match key:
+		"plank":
+			m = _tex_mat("t_plank")
+		"stone":
+			m = _tex_mat("t_wall")
+		"roof":
+			m = _tex_mat("t_roof")
+		"floor":
+			m = _tex_mat("t_plank", Color(0.75, 0.65, 0.55))
+		"soil":
+			m = StandardMaterial3D.new()
+			m.albedo_color = Color(0.3, 0.2, 0.12)
+			m.roughness = 1.0
+		"bed":
+			m = StandardMaterial3D.new()
+			m.albedo_color = Color(0.45, 0.3, 0.2)
+		"pillow":
+			m = StandardMaterial3D.new()
+			m.albedo_color = Color(0.9, 0.88, 0.8)
+		"glow":
+			m = StandardMaterial3D.new()
+			m.albedo_color = Color(1, 0.7, 0.35)
+			m.emission_enabled = true
+			m.emission = Color(1, 0.65, 0.3)
+			m.emission_energy_multiplier = 3.0
+		"scaffold":
+			m = StandardMaterial3D.new()
+			m.albedo_color = Color(0.62, 0.48, 0.3)
+		_:
+			m = StandardMaterial3D.new()
+	village_mats[key] = m
+	return m
+
+
+func _hbox(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
+
+const BLANKETS := [Color(0.55, 0.15, 0.18), Color(0.2, 0.35, 0.6), Color(0.3, 0.5, 0.25), Color(0.6, 0.45, 0.2)]
+
+
+func _build_house(i: int, h: Dictionary) -> Dictionary:
+	var st = main.settlement
+	var r: Rect2 = h["rect"]
+	var root := Node3D.new()
+	add_child(root)
+	var c := to3(r.get_center())
+	var sx: float = r.size.x * S
+	var sz: float = r.size.y * S
+	var t: float = 10.0 * S   # Wanddicke
+	var wh := 2.6
+	var node := {"root": root, "state": "", "alpha": 1.0, "fade": []}
+	if not h["built"]:
+		# Baustelle: Fundament, Pfosten, Wände wachsen mit dem Fortschritt
+		node["state"] = "bau"
+		_hbox(root, Vector3(sx, 0.3, sz), c + Vector3(0, 0.15, 0), _vmat("stone"))
+		for dx in [-1, 1]:
+			for dz in [-1, 1]:
+				_hbox(root, Vector3(0.18, wh + 0.6, 0.18), c + Vector3(dx * (sx / 2 - 0.1), (wh + 0.6) / 2, dz * (sz / 2 - 0.1)), _vmat("scaffold"))
+		var walls := Node3D.new()
+		walls.name = "waende"
+		walls.position = c
+		root.add_child(walls)
+		_hbox(walls, Vector3(sx, wh, t), Vector3(0, wh / 2, -sz / 2 + t / 2), _vmat("plank"))
+		_hbox(walls, Vector3(t, wh, sz), Vector3(-sx / 2 + t / 2, wh / 2, 0), _vmat("plank"))
+		_hbox(walls, Vector3(t, wh, sz), Vector3(sx / 2 - t / 2, wh / 2, 0), _vmat("plank"))
+		walls.scale = Vector3(1, maxf(0.02, float(h["progress"])), 1)
+		node["walls"] = walls
+		return node
+	node["state"] = "fertig"
+	# Boden, Wände mit Tür, Dach
+	_hbox(root, Vector3(sx, 0.06, sz), c + Vector3(0, 0.03, 0), _vmat("floor"))
+	_hbox(root, Vector3(sx, wh, t), c + Vector3(0, wh / 2, -sz / 2 + t / 2), _vmat("plank"))
+	_hbox(root, Vector3(t, wh, sz), c + Vector3(-sx / 2 + t / 2, wh / 2, 0), _vmat("plank"))
+	_hbox(root, Vector3(t, wh, sz), c + Vector3(sx / 2 - t / 2, wh / 2, 0), _vmat("plank"))
+	var front_mat: StandardMaterial3D = _vmat("plank").duplicate()
+	var roof_mat: StandardMaterial3D = _vmat("roof").duplicate()
+	node["fade"] = [front_mat, roof_mat]
+	var door_w: float = 44.0 * S
+	var side: float = (sx - door_w) / 2.0
+	var fz: float = c.z + sz / 2 - t / 2
+	_hbox(root, Vector3(side, wh, t), Vector3(c.x - sx / 2 + side / 2, wh / 2, fz), front_mat)
+	_hbox(root, Vector3(side, wh, t), Vector3(c.x + sx / 2 - side / 2, wh / 2, fz), front_mat)
+	_hbox(root, Vector3(door_w, wh - 1.6, t), Vector3(c.x, 1.6 + (wh - 1.6) / 2, fz), front_mat)
+	_hbox(root, Vector3(0.45, 0.45, 0.04), Vector3(c.x - sx * 0.32, 1.55, fz + t / 2 + 0.02), _vmat("glow"))
+	_hbox(root, Vector3(0.45, 0.45, 0.04), Vector3(c.x + sx * 0.32, 1.55, fz + t / 2 + 0.02), _vmat("glow"))
+	var pr := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(sx + 0.6, 1.8, sz + 0.6)
+	pr.mesh = pm
+	pr.position = c + Vector3(0, wh + 0.9, 0)
+	pr.material_override = roof_mat
+	root.add_child(pr)
+	# Betten an der Rückwand
+	for b in Data.HOUSE_BEDS:
+		var br: Rect2 = st.bed_rect(i, b)
+		var bc := to3(br.get_center())
+		_hbox(root, Vector3(br.size.x * S, 0.3, br.size.y * S), bc + Vector3(0, 0.15, 0), _vmat("bed"))
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = BLANKETS[(i + b) % BLANKETS.size()]
+		_hbox(root, Vector3(br.size.x * S - 0.06, 0.08, br.size.y * S * 0.62), bc + Vector3(0, 0.33, br.size.y * S * 0.17), bm)
+		_hbox(root, Vector3(br.size.x * S - 0.12, 0.1, 0.22), bc + Vector3(0, 0.34, -br.size.y * S * 0.36), _vmat("pillow"))
+	# kleiner Tisch in der Mitte
+	_hbox(root, Vector3(0.8, 0.5, 0.5), c + Vector3(0, 0.25, sz * 0.18), _vmat("bed"))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1, 0.6, 0.3)
+	l.omni_range = 4.0
+	l.position = Vector3(c.x, 1.6, fz + 0.8)
+	root.add_child(l)
+	night_lights.append(l)
+	node["light"] = l
+	var il := OmniLight3D.new()
+	il.light_color = Color(1, 0.7, 0.45)
+	il.omni_range = 3.5
+	il.light_energy = 0.0
+	il.position = c + Vector3(0, 1.8, 0)
+	root.add_child(il)
+	node["inner"] = il
+	return node
+
+
+func _set_alpha(m: StandardMaterial3D, a: float) -> void:
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if a < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
+	var c := m.albedo_color
+	c.a = a
+	m.albedo_color = c
+
+
+func _sync_village(delta: float) -> void:
+	var st = main.settlement
+	if st == null:
+		return
+	var inside: int = st.house_at(main.player.position)
+	for i in st.houses.size():
+		var h: Dictionary = st.houses[i]
+		var want := "fertig" if h["built"] else "bau"
+		var node: Dictionary = house_nodes.get(i, {})
+		if node.is_empty() or node["state"] != want:
+			if not node.is_empty():
+				if node.has("light"):
+					night_lights.erase(node["light"])
+				(node["root"] as Node3D).queue_free()
+			node = _build_house(i, h)
+			house_nodes[i] = node
+		if want == "bau":
+			(node["walls"] as Node3D).scale = Vector3(1, maxf(0.02, float(h["progress"])), 1)
+			continue
+		# Dach und Vorderwand ausblenden, wenn der Held drinnen ist
+		var target := 0.07 if inside == i else 1.0
+		var a: float = move_toward(float(node["alpha"]), target, delta * 4.0)
+		if a != float(node["alpha"]):
+			node["alpha"] = a
+			for m in node["fade"]:
+				_set_alpha(m, a)
+		(node["inner"] as OmniLight3D).light_energy = 1.4 if inside == i else 0.0
+	# Felder
+	for i in st.fields.size():
+		var f: Dictionary = st.fields[i]
+		var fr: Rect2 = f["rect"]
+		var fnode: Dictionary = field_nodes.get(i, {})
+		if fnode.is_empty():
+			var root := Node3D.new()
+			add_child(root)
+			var soil := _hbox(root, Vector3(fr.size.x * S, 0.06, fr.size.y * S), to3(fr.get_center(), 0.03), _vmat("soil"))
+			fnode = {"root": root, "soil": soil, "crops": [], "stage": -1}
+			field_nodes[i] = fnode
+		var soil_mi: MeshInstance3D = fnode["soil"]
+		soil_mi.scale = Vector3(maxf(0.05, float(f["progress"])) if not f["built"] else 1.0, 1, 1)
+		var stage: int = -1
+		if f["built"]:
+			var g: float = f["growth"]
+			stage = 2 if g >= 1.0 else (1 if g >= 0.4 else 0)
+		if stage != int(fnode["stage"]):
+			fnode["stage"] = stage
+			for sp in fnode["crops"]:
+				(sp as Node).queue_free()
+			fnode["crops"] = []
+			if stage >= 0:
+				var y := fr.position.y + 14.0
+				while y < fr.end.y - 6.0:
+					var x := fr.position.x + 12.0
+					while x < fr.end.x - 8.0:
+						var cs := spr("crop%d" % stage, to3(Vector2(x, y), 0.06), 1, 1.0, false)
+						remove_child(cs)
+						(fnode["root"] as Node3D).add_child(cs)
+						fnode["crops"].append(cs)
+						x += 20.0
+					y += 22.0
+	# Palisade
+	for i in st.wall.size():
+		var w: Dictionary = st.wall[i]
+		var a: Vector2 = w["a"]
+		var b: Vector2 = w["b"]
+		var total: int = maxi(1, int(a.distance_to(b) / 22.0))
+		var cnt: int = total if w["built"] else int(total * float(w["progress"]))
+		var wn: Dictionary = wall_nodes.get(i, {})
+		if wn.is_empty():
+			var root := Node3D.new()
+			add_child(root)
+			wn = {"root": root, "count": 0}
+			wall_nodes[i] = wn
+		if int(wn["count"]) == cnt:
+			continue
+		while int(wn["count"]) < cnt:
+			var k: int = wn["count"]
+			var p: Vector2 = a.lerp(b, (float(k) + 0.5) / float(total))
+			var ps := spr("palisade", to3(p), 1, 1.0)
+			remove_child(ps)
+			(wn["root"] as Node3D).add_child(ps)
+			wn["count"] = k + 1
 
 
 func _sync_shots() -> void:

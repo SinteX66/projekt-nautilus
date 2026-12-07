@@ -7,6 +7,7 @@ const World = preload("res://scripts/world.gd")
 const Player = preload("res://scripts/player.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 const NPC = preload("res://scripts/npc.gd")
+const Settlement = preload("res://scripts/settlement.gd")
 const FloatText = preload("res://scripts/float_text.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Save = preload("res://scripts/save.gd")
@@ -52,6 +53,7 @@ var travel_cd := 0.0
 var new_game_t := 0.0
 var use_save := true
 var view3d
+var settlement   # Dorf: Häuser, Familien, Felder, Bauliste (settlement.gd)
 var inv
 var creation
 var pfade
@@ -83,8 +85,10 @@ func _ready() -> void:
 	player.main = self
 	player.position = world.camp_pos + Vector2(60, 40)
 	entities.add_child(player)
-	for v in Data.VILLAGERS:
-		_add_npc(v[0], v[1], v[2])
+	settlement = Settlement.new()
+	add_child(settlement)
+	settlement.setup(self)
+	settlement.spawn_start_villagers()
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -936,6 +940,108 @@ func _run_autotest() -> void:
 	player.profs.clear()
 	player.prof_slot = ""
 	player.position = world.camp_pos + Vector2(60, 40)
+	print("=== Lebendiges Dorf ===")
+	var stl = settlement
+	var folk: Array = stl.villagers()
+	_check(folk.size() == Data.VILLAGERS.size(), "Startbewohner sind da (%d)" % folk.size())
+	var homeless := 0
+	for n in folk:
+		if n.home < 0:
+			homeless += 1
+	_check(homeless == 0, "Jeder Bewohner hat ein Bett")
+	_check(stl.beds_total() == 16, "4 Häuser mit je 4 Betten")
+	var tod0: float = view3d.time_of_day
+	view3d.time_of_day = 0.95
+	for i in 1200:
+		await get_tree().physics_frame
+	var sleepers := 0
+	for n in stl.villagers():
+		if n.sleeping:
+			sleepers += 1
+	print("  schlafen nach 20 s Nacht: %d von %d" % [sleepers, stl.villagers().size()])
+
+	_check(sleepers >= stl.villagers().size() - 2, "Nachts gehen die Bewohner schlafen")
+	var sl = null
+	for n in stl.villagers():
+		if n.sleeping:
+			sl = n
+			break
+	if sl != null:
+		_check(stl.house_at(sl.position) == sl.home, "Schläfer liegt im eigenen Haus")
+	view3d.time_of_day = 0.45
+	for i in 30:
+		await get_tree().physics_frame
+	var awake := 0
+	for n in stl.villagers():
+		if not n.sleeping:
+			awake += 1
+	_check(awake == stl.villagers().size(), "Morgens stehen alle auf")
+	# Paar und Kind
+	var arn = stl.find("Arn")
+	var mira = stl.find("Mira")
+	stl._make_couple(arn, mira)
+	_check(arn.partner == "Mira" and arn.home == mira.home, "Verliebtes Paar zieht zusammen")
+	village["nahrung"] = 200
+	var pop0: int = stl.villagers().size()
+	stl._new_day()
+	await get_tree().physics_frame
+	var kid = null
+	for n in stl.villagers():
+		if n.is_child():
+			kid = n
+	_check(kid != null and stl.villagers().size() == pop0 + 1, "Paar bekommt ein Kind")
+	if kid != null:
+		_check(kid.home == mira.home and kid.parents.has("Mira"), "Kind wohnt bei den Eltern")
+		kid.age = Data.ADULT_AGE - 0.01
+		stl._new_day()
+		_check(not kid.is_child(), "Kind wird erwachsen und bekommt einen Beruf (%s)" % kid.role_name())
+	# Bauen
+	village["holz"] = 200
+	stl.project = {}
+	stl._plan()
+	_check(stl.has_project(), "Dorf plant ein Bauprojekt (%s)" % stl.project_name())
+	guard = 0
+	while stl.has_project() and guard < 200:
+		stl.build_step(arn)
+		guard += 1
+	_check(not stl.has_project(), "Baumeister stellt das Projekt fertig")
+	var hn: int = stl.houses.size()
+	var plot: Rect2 = stl.find_plot(Vector2(150, 110))
+	_check(plot.size.x > 0, "Freier Bauplatz für ein Haus gefunden")
+	stl.houses.append({"rect": plot, "built": false, "progress": 0.0})
+	stl.project = {"kind": "haus", "idx": hn}
+	guard = 0
+	while stl.has_project() and guard < 200:
+		stl.build_step(arn)
+		guard += 1
+	_check(stl.houses[hn]["built"] and stl.beds_total() == 20, "Neues Haus mit 4 Betten steht")
+	stl.project = {"kind": "mauer", "idx": 0}
+	stl.build_step(arn)
+	while stl.has_project():
+		stl.build_step(arn)
+	_check(stl.wall[0]["built"] and world.wall_bodies.size() >= 1, "Palisaden-Stück gebaut")
+	# Feld bestellen und ernten
+	if stl.fields.size() > 0:
+		stl.fields[0]["growth"] = 1.0
+		var got: int = stl.work_field(0, arn)
+		_check(got > 0 and stl.fields[0]["growth"] == 0.0, "Reifes Feld wird geerntet")
+	# Haus betreten
+	var hr: Rect2 = stl.houses[0]["rect"]
+	player.position = stl.door_out(0)
+	for i in 3:
+		await get_tree().physics_frame
+	player.position = hr.get_center()
+	await get_tree().physics_frame
+	_check(stl.house_at(player.position) == 0, "Held kann im Haus stehen")
+	var sd: Dictionary = stl.to_dict()
+	var nv: int = stl.villagers().size()
+	stl.from_dict(sd)
+	await get_tree().physics_frame
+	_check(stl.villagers().size() == nv and stl.find("Arn").partner == "Mira", "Dorf, Familien und Häuser werden gespeichert")
+	view3d.time_of_day = tod0
+	village["holz"] = 40
+	village["nahrung"] = 40
+	player.position = world.camp_pos + Vector2(60, 40)
 	print("=== Autotest: 90 s Bot spielt im Waldrand ===")
 	player.position = Vector2(1250, world.road_y(1250))
 	bot_phase = "fight"
@@ -1020,6 +1126,7 @@ func _run_autotest() -> void:
 		if i % 3 != 0:
 			spot = world.random_point(1 + i % 4)
 		npc.setup(self, role, "Test%d" % i, spot)
+		npc.resident = false
 		entities.add_child(npc)
 		extra.append(npc)
 	for i in 30:

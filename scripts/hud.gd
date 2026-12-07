@@ -158,6 +158,11 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 			break
 		if not n.visible or n.downed or n.position.distance_to(p.position) > 700.0:
 			continue
+		if "sleeping" in n and n.sleeping:
+			if main.settlement.house_at(p.position) == n.home and n.home >= 0:
+				var zp: Vector2 = v.to_screen(n.position, 0.9)
+				_lbl(zp + Vector2(0, -6 - fmod(main.time_alive * 8.0, 10.0)), "Zzz", 12, Color(0.8, 0.85, 1.0, 0.8))
+			continue
 		shown += 1
 		var top: Vector2 = v.to_screen(n.position, v.head_height(n) + 0.15)
 		if not _on_screen(top, vs):
@@ -167,11 +172,16 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 			draw_rect(Rect2(top.x - 18, y - 5, 36, 4), Color(0, 0, 0, 0.7))
 			draw_rect(Rect2(top.x - 18, y - 5, 36 * n.hp / n.max_hp, 4), Color(0.3, 0.8, 0.35))
 			y -= 9.0
-		_lbl(Vector2(top.x, y), "%s · %s · Lv %d" % [n.npc_name, n.role_name(), n.level], 11, Color(0.8, 0.9, 1.0))
+		var tag := "%s · %s · Lv %d" % [n.npc_name, n.role_name(), n.level]
+		if n.is_child():
+			tag = "%s · %s · %d Jahre" % [n.npc_name, n.role_name(), int(n.age)]
+		if n.partner != "":
+			tag += "  ♥"
+		_lbl(Vector2(top.x, y), tag, 11, Color(0.8, 0.9, 1.0))
 		var foot: Vector2 = v.to_screen(n.position, 0.0)
 		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
 		if n.carrying > 0:
-			_lbl(Vector2(top.x, y - 14), "Holz" if n.role == "holzfaeller" else "Beeren", 10, Color(0.95, 0.8, 0.5))
+			_lbl(Vector2(top.x, y - 14), "Holz" if n.carry_res == "holz" else "Nahrung", 10, Color(0.95, 0.8, 0.5))
 	# Beute am Boden: Namen in Seltenheitsfarbe
 	# (Namen schieben sich übereinander, statt sich zu überdecken)
 	var placed := []
@@ -536,14 +546,25 @@ func _ability_slot(r: Rect2, i: int, id: String, p) -> void:
 
 
 func _draw_village(vs: Vector2) -> void:
-	var all_npcs = get_tree().get_nodes_in_group("npcs")
+	var st = main.settlement
+	var all_npcs: Array = st.villagers() if st != null else get_tree().get_nodes_in_group("npcs")
 	var npcs = all_npcs.slice(0, 6)
-	var h := 48.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
+	var h := 66.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
 	var r := Rect2(vs.x - 374, 14, 360, h)
 	_panel(r)
 	_t(r.position + Vector2(14, 24), "Dorf Morgenrot", 15, GOLD)
 	_t(r.position + Vector2(14, 24), "Holz %d   ·   Nahrung %d" % [main.village["holz"], main.village["nahrung"]], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, 332)
-	var y := r.position.y + 46.0
+	if st != null:
+		var kids := 0
+		for n in all_npcs:
+			if n.is_child():
+				kids += 1
+		var info := "Bewohner %d (Kinder %d)  ·  Betten %d/%d  ·  Tag %d" % [all_npcs.size(), kids, all_npcs.size(), st.beds_total(), st.day + 1]
+		_t(r.position + Vector2(14, 42), info, 11, DIM)
+		if st.has_project():
+			var pt: Dictionary = st.project_target()
+			_t(r.position + Vector2(14, 42), "Bau: %s %d %%" % [st.project_name(), int(float(pt.get("progress", 0.0)) * 100.0)], 11, Color(0.95, 0.85, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, 332)
+	var y := r.position.y + 64.0
 	for n in npcs:
 		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.role_name(), n.level, n.prof_name(), n.prof_lvl]
 		_t(Vector2(r.position.x + 14, y), s, 12, TXT)

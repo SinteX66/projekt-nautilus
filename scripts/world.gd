@@ -86,7 +86,7 @@ func build() -> void:
 	# Dorf
 	houses = [Rect2(230, 1290, 130, 95), Rect2(610, 1300, 150, 105), Rect2(270, 1760, 130, 95), Rect2(640, 1770, 125, 95)]
 	for h in houses:
-		_static_rect(h)
+		_house_walls(h)
 	var fire := Campfire.new()
 	fire.position = camp_pos
 	add_child(fire)
@@ -205,6 +205,43 @@ func _walls() -> void:
 	_static_rect(Rect2(-100, h, w + 200, 100))
 	_static_rect(Rect2(-100, 0, 100, h))
 	_static_rect(Rect2(w, 0, 100, h))
+
+
+# Haus mit vier Wänden und einer Tür vorne (unten), damit man hineingehen kann
+const WALL_T := 10.0
+const DOOR_W := 44.0
+var wall_bodies := []
+
+
+func _house_walls(r: Rect2) -> void:
+	_static_rect(Rect2(r.position, Vector2(r.size.x, WALL_T)))
+	_static_rect(Rect2(r.position, Vector2(WALL_T, r.size.y)))
+	_static_rect(Rect2(Vector2(r.end.x - WALL_T, r.position.y), Vector2(WALL_T, r.size.y)))
+	var side := (r.size.x - DOOR_W) / 2.0
+	_static_rect(Rect2(Vector2(r.position.x, r.end.y - WALL_T), Vector2(side, WALL_T)))
+	_static_rect(Rect2(Vector2(r.end.x - side, r.end.y - WALL_T), Vector2(side, WALL_T)))
+
+
+func add_house(r: Rect2) -> void:
+	if not houses.has(r):
+		houses.append(r)
+	_house_walls(r)
+	queue_redraw()
+
+
+# Palisaden-Stück: hält Monster ab (Ebene 16), Bewohner und Held gehen hindurch
+func add_wall_segment(a: Vector2, b: Vector2) -> void:
+	var body := StaticBody2D.new()
+	body.collision_layer = 16
+	body.position = (a + b) * 0.5
+	body.rotation = (b - a).angle()
+	var cs := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(a.distance_to(b) + 6.0, 14.0)
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+	wall_bodies.append(body)
 
 
 func _static_rect(r: Rect2) -> void:

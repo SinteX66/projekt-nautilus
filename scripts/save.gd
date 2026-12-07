@@ -51,6 +51,7 @@ static func collect(main) -> Dictionary:
 		},
 		"village": main.village,
 		"npcs": npcs,
+		"settlement": main.settlement.to_dict() if main.settlement != null else {},
 		"style": main.style,
 		"adapt": [main.adapt_unblock, main.adapt_feint],
 		"hint": main.hint_enabled,
@@ -155,6 +156,8 @@ static func read(main, path: String = PATH) -> bool:
 	var vil: Dictionary = data.get("village", {})
 	for k in main.village:
 		main.village[k] = int(vil.get(k, 0))
+	if main.settlement != null and data.has("settlement"):
+		main.settlement.from_dict(data["settlement"])
 	var nd: Dictionary = data.get("npcs", {})
 	for n in main.get_tree().get_nodes_in_group("npcs"):
 		if nd.has(n.npc_name):
