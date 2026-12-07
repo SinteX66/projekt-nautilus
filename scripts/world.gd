@@ -625,6 +625,18 @@ func _house_walls(r: Rect2) -> void:
 	_static_rect(Rect2(Vector2(r.end.x - side, r.end.y - WALL_T), Vector2(side, WALL_T)))
 
 
+# Hauswände, die später wieder entfernt werden (fremde Orte)
+func house_walls_tracked(r: Rect2) -> Array:
+	var out := []
+	out.append(_static_rect(Rect2(r.position, Vector2(r.size.x, WALL_T))))
+	out.append(_static_rect(Rect2(r.position, Vector2(WALL_T, r.size.y))))
+	out.append(_static_rect(Rect2(Vector2(r.end.x - WALL_T, r.position.y), Vector2(WALL_T, r.size.y))))
+	var side := (r.size.x - DOOR_W) / 2.0
+	out.append(_static_rect(Rect2(Vector2(r.position.x, r.end.y - WALL_T), Vector2(side, WALL_T))))
+	out.append(_static_rect(Rect2(Vector2(r.end.x - side, r.end.y - WALL_T), Vector2(side, WALL_T))))
+	return out
+
+
 func add_house(r: Rect2) -> void:
 	if not houses.has(r):
 		houses.append(r)
@@ -647,7 +659,7 @@ func add_wall_segment(a: Vector2, b: Vector2) -> void:
 	wall_bodies.append(body)
 
 
-func _static_rect(r: Rect2) -> void:
+func _static_rect(r: Rect2) -> StaticBody2D:
 	var body := StaticBody2D.new()
 	body.collision_layer = 1
 	body.position = r.get_center()
@@ -657,6 +669,7 @@ func _static_rect(r: Rect2) -> void:
 	cs.shape = shape
 	body.add_child(cs)
 	add_child(body)
+	return body
 
 
 func _add_obstacle(p: Vector2, r: float, kind: String) -> void:

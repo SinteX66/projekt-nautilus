@@ -1207,13 +1207,13 @@ func _look_of(n) -> Array:
 	if n == main.player:
 		var ps: Array = Data.PLAYER["sprite"]
 		return [n.sprite_name(), ps[1], ps[2]]
-	if n.is_in_group("npcs"):
+	if _folk(n):
 		return Data.ROLES[n.role]["sprite"]
 	return Data.ENEMIES[n.type_id].get("sprite", ["goblin", 2, 1.0])
 
 
 func _dir_key(n) -> String:
-	var kid: bool = n.is_in_group("npcs") and n.is_child()
+	var kid: bool = _folk(n) and n.is_child()
 	return str(n.race) + "_" + _gender_of(n) + ("k" if kid else "")
 
 
@@ -1275,7 +1275,7 @@ func _lpc_spec(n) -> Array:
 		return []
 	if n == main.player:
 		return [str(n.race), n.look, LpcLook.equip_opts(n.equipment), float(RACE_SIZE.get(str(n.race), 1.0))]
-	if n.is_in_group("npcs"):
+	if _folk(n):
 		if n.look.is_empty():
 			return []
 		var o := {}
@@ -1293,6 +1293,7 @@ func _sync_bodies() -> void:
 	var seen := {}
 	var list: Array = [main.player]
 	list.append_array(get_tree().get_nodes_in_group("npcs"))
+	list.append_array(get_tree().get_nodes_in_group("townsfolk"))
 	list.append_array(get_tree().get_nodes_in_group("enemies"))
 	var vr: Rect2 = Rect2(cam.position - Vector2(1300, 800), Vector2(2600, 1600))
 	for n in list:
@@ -1362,6 +1363,96 @@ func _set_weapon(b: Dictionary, metal: String, sc: float) -> void:
 		b["wpnb" if behind else "wpn"] = w
 
 
+func _folk(n) -> bool:
+	return n.is_in_group("npcs") or n.is_in_group("townsfolk")
+
+
+# ---------- Fremde Orte (towns.gd) ----------
+var town_root: Node2D
+var town_floor: Painter
+
+
+func build_town(t: Dictionary, homes: Array) -> void:
+	clear_town()
+	town_root = Node2D.new()
+	town_root.y_sort_enabled = true
+	objs.add_child(town_root)
+	var c: Vector2 = t["pos"]
+	var i := 0
+	for h in homes:
+		var r: Rect2 = h[0]
+		var kind: String = str(h[1])
+		var base := Vector2(r.get_center().x, r.end.y + 10.0)
+		var n: String = HOUSES[i % HOUSES.size()] if kind == "haus" else "haus_c"
+		var hs := spr(OBJ + n, base, 1.0, town_root)
+		if hs != null and str(t["race"]) == "ork":
+			hs.modulate = Color(0.85, 0.75, 0.65)
+		elif hs != null and str(t["race"]) == "elf":
+			hs.modulate = Color(0.9, 1.0, 0.92)
+		if kind != "haus":
+			var deco := _workshop_deco(kind, base, r.size.x)
+			deco.reparent(town_root)
+		_light(Vector2(r.get_center().x, r.end.y - 20.0), Color(1, 0.62, 0.3), 120.0, 0.6, true, town_root)
+		i += 1
+	# Dorfplatz mit Feuer, Laternen und Ortsschild
+	_fire(c, town_root)
+	for k in 3:
+		var lp: Vector2 = c + Vector2.RIGHT.rotated(k * TAU / 3.0 + 0.4) * 130.0
+		spr(OBJ + "laterne", lp, 1.0, town_root)
+		_light(lp + Vector2(0, -60), Color(1, 0.78, 0.45), 130.0, 0.7, true, town_root)
+	var label: String = main.towns.describe(t) if main.towns != null else str(t["name"])
+	var sign := Painter.new()
+	sign.position = c + Vector2(0, -90)
+	sign.z_index = 3
+	sign.fn = func(cv: Node2D) -> void:
+		var font := ThemeDB.fallback_font
+		var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		var rr := Rect2(Vector2(-tw / 2.0 - 8.0, -20.0), Vector2(tw + 16.0, 20.0))
+		cv.draw_rect(rr, Color(0.2, 0.13, 0.08, 0.9))
+		cv.draw_rect(rr, Color(0.85, 0.68, 0.35), false, 1.5)
+		cv.draw_string(font, Vector2(-tw / 2.0, -5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.92, 0.7))
+	town_root.add_child(sign)
+	# Wege von jeder Tür zum Platz
+	town_floor = Painter.new()
+	town_floor.z_index = -1
+	town_floor.fn = func(cv: Node2D) -> void:
+		var segs: Array = []
+		for h in homes:
+			var rr2: Rect2 = h[0]
+			var door := Vector2(rr2.get_center().x, rr2.end.y + 14.0)
+			var corner := Vector2(door.x, c.y + (12.0 if door.y > c.y else -12.0))
+			segs.append([door, corner])
+			segs.append([corner, c])
+		for sg in segs:
+			cv.draw_line(sg[0], sg[1], Color(0.42, 0.32, 0.2, 0.55), 26.0)
+		for sg in segs:
+			cv.draw_line(sg[0], sg[1], Color(0.62, 0.5, 0.34, 0.85), 18.0)
+		for sg in segs:
+			cv.draw_circle(sg[1], 13.0, Color(0.62, 0.5, 0.34, 0.85))
+		cv.draw_circle(c, 90.0, Color(0.6, 0.48, 0.33, 0.75))
+		# Hausböden (sichtbar durch die Tür)
+		for h in homes:
+			cv.draw_rect(h[0], Color(0.4, 0.28, 0.18))
+	floor_layer.add_child(town_floor)
+
+
+func clear_town() -> void:
+	if town_root == null:
+		return
+	for i in range(lights.size() - 1, -1, -1):
+		var l: PointLight2D = lights[i][0]
+		if town_root.is_ancestor_of(l):
+			lights.remove_at(i)
+	for i in range(fires.size() - 1, -1, -1):
+		if town_root.is_ancestor_of(fires[i]):
+			fires.remove_at(i)
+	town_root.queue_free()
+	town_root = null
+	if town_floor != null:
+		town_floor.queue_free()
+		town_floor = null
+
+
 # Welche Bewegung passt gerade? Gibt [Bewegung, Richtung, Bild] zurück.
 func _lpc_anim(n, b: Dictionary, moved: float, step: Vector2, face: Vector2) -> Array:
 	var dt: float = maxf(frame_dt, 0.001)
@@ -1388,7 +1479,7 @@ func _lpc_anim(n, b: Dictionary, moved: float, step: Vector2, face: Vector2) -> 
 		b["atk_last"] = -1.0
 		if n.blocking:
 			return [LpcLook.A_COMBAT, dir, 0]
-	elif n.is_in_group("npcs"):
+	elif _folk(n):
 		if n.swing > 0.0:
 			var ps: float = clampf(1.0 - n.swing / 0.5, 0.0, 0.999)
 			return [LpcLook.A_SLASH if n.role == "jaeger" or n.state == "fight" else LpcLook.A_HALF, dir, int(ps * 6.0)]
@@ -1409,7 +1500,7 @@ func _lpc_anim(n, b: Dictionary, moved: float, step: Vector2, face: Vector2) -> 
 	var fight: bool = false
 	if n == main.player:
 		fight = main.in_combat()
-	elif not n.is_in_group("npcs"):
+	elif not _folk(n):
 		fight = n.state != n.S.IDLE and n.state != n.S.RETURN
 	if fight:
 		return [LpcLook.A_COMBAT, dir, int(at * 2.0) % 2 if Settings.get_bob() else 0]
@@ -1435,7 +1526,7 @@ func _update_body(n, b: Dictionary) -> void:
 		face = n.face
 	elif "attack_dir" in n and n.state != n.S.IDLE:
 		face = n.attack_dir if n.target == null else (n.target.position - pos)
-	if not n.is_in_group("npcs") and n != main.player and moved > 0.4 and not (n.state == n.S.WINDUP):
+	if not _folk(n) and n != main.player and moved > 0.4 and not (n.state == n.S.WINDUP):
 		face = step
 	var lpc: bool = bool(b["lpc"])
 	if lpc:
@@ -1464,11 +1555,11 @@ func _update_body(n, b: Dictionary) -> void:
 			col = col * Color(0.85, 0.8, 0.75)
 		if n.ab.hidden_t > 0.0:
 			col.a = 0.3
-	elif n.is_in_group("npcs"):
+	elif _folk(n):
 		if n.flash > 0.0:
 			col = Color(2.0, 0.7, 0.7)
 		wrap.visible = n.visible and not n.downed
-		if "sleeping" in n and n.sleeping:
+		if n.is_in_group("npcs") and n.sleeping:
 			wrap.visible = main.settlement != null and main.settlement.house_at(main.player.position) == n.home and n.home >= 0
 			col = Color(0.85, 0.85, 0.95)
 			lying = true

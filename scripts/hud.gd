@@ -155,13 +155,15 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 				var in_window: bool = remaining <= p.perfect_window()
 				_lbl(Vector2(top.x, y - 2), "BLOCK!" if in_window else "!", 18, Color(1, 0.85, 0.3) if in_window else Color.WHITE)
 	var shown := 0
-	for n in get_tree().get_nodes_in_group("npcs"):
+	var folk_list: Array = get_tree().get_nodes_in_group("npcs")
+	folk_list.append_array(get_tree().get_nodes_in_group("townsfolk"))
+	for n in folk_list:
 		if shown >= 12:
 			break
 		if not n.visible or n.downed or n.position.distance_to(p.position) > 700.0:
 			continue
 		if "sleeping" in n and n.sleeping:
-			if main.settlement.house_at(p.position) == n.home and n.home >= 0:
+			if n.is_in_group("npcs") and main.settlement.house_at(p.position) == n.home and n.home >= 0:
 				var zp: Vector2 = v.to_screen(n.position, 0.9)
 				_lbl(zp + Vector2(0, -6 - fmod(main.time_alive * 8.0, 10.0)), "Zzz", 12, Color(0.8, 0.85, 1.0, 0.8))
 			continue
@@ -183,7 +185,7 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 		var foot: Vector2 = v.to_screen(n.position, 0.0)
 		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
 		if n.carrying > 0:
-			_lbl(Vector2(top.x, y - 14), "Holz" if n.carry_res == "holz" else "Nahrung", 10, Color(0.95, 0.8, 0.5))
+			_lbl(Vector2(top.x, y - 14), str(Data.GOODS.get(n.carry_res, ["?"])[0]), 10, Color(0.95, 0.8, 0.5))
 	# Beute am Boden: Namen in Seltenheitsfarbe
 	# (Namen schieben sich übereinander, statt sich zu überdecken)
 	var placed := []
@@ -314,6 +316,19 @@ func _draw_map(vs: Vector2) -> void:
 			cc = Color(cc, 0.35)
 		draw_rect(Rect2(pp2 - Vector2(4, 4), Vector2(8, 8)), cc)
 		draw_rect(Rect2(pp2 - Vector2(4, 4), Vector2(8, 8)), Color(0, 0, 0, 0.7), false, 1.0)
+	# andere Orte (Name erst, wenn entdeckt)
+	if main.towns != null:
+		var rcol := {"mensch": Color(0.95, 0.8, 0.55), "elf": Color(0.6, 0.95, 0.6), "zwerg": Color(0.8, 0.8, 0.95), "ork": Color(0.95, 0.55, 0.45)}
+		for t in main.towns.list:
+			var tp := _map_pos(mr, t["pos"])
+			var rad: float = 4.0 + int(t["tier"]) * 1.5
+			var tc: Color = rcol.get(t["race"], TXT)
+			if not t["seen"]:
+				tc = Color(tc, 0.45)
+			draw_circle(tp, rad + 1.5, Color(0, 0, 0, 0.7))
+			draw_circle(tp, rad, tc)
+			if t["seen"]:
+				_to(tp + Vector2(-80, rad + 14), str(t["name"]), 11, tc, HORIZONTAL_ALIGNMENT_CENTER, 160)
 	# Dorf, Drache
 	var vp := _map_pos(mr, main.world.camp_pos)
 	draw_circle(vp, 10, Color(0.85, 0.55, 0.25))
@@ -450,7 +465,9 @@ func _draw_minimap(vs: Vector2, p) -> void:
 		var d: Vector2 = (e.position - p.position) * k
 		if d.length() < rad - 4.0 and e.hp > 0.0:
 			draw_circle(c + d, 2.2, Color(0.95, 0.25, 0.2))
-	for n in main.get_tree().get_nodes_in_group("npcs"):
+	var mm_folk: Array = main.get_tree().get_nodes_in_group("npcs")
+	mm_folk.append_array(main.get_tree().get_nodes_in_group("townsfolk"))
+	for n in mm_folk:
 		if not n.visible:
 			continue
 		var d2: Vector2 = (n.position - p.position) * k

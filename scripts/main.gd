@@ -8,6 +8,7 @@ const Player = preload("res://scripts/player.gd")
 const Enemy = preload("res://scripts/enemy.gd")
 const NPC = preload("res://scripts/npc.gd")
 const Settlement = preload("res://scripts/settlement.gd")
+const Towns = preload("res://scripts/towns.gd")
 const FloatText = preload("res://scripts/float_text.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Save = preload("res://scripts/save.gd")
@@ -56,6 +57,7 @@ var new_game_t := 0.0
 var use_save := true
 var view3d
 var settlement   # Dorf: Häuser, Familien, Felder, Bauliste (settlement.gd)
+var towns        # andere Orte in der Welt (towns.gd)
 var inv
 var creation
 var pfade
@@ -73,7 +75,7 @@ func _ready() -> void:
 	add_child(sound)
 	world = World.new()
 	add_child(world)
-	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args()) and not ("--land" in OS.get_cmdline_user_args()) and not ("--wirtschaft" in OS.get_cmdline_user_args())
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args()) and not ("--land" in OS.get_cmdline_user_args()) and not ("--wirtschaft" in OS.get_cmdline_user_args()) and not ("--orte" in OS.get_cmdline_user_args())
 	var seed_val := 1
 	if use_save:
 		seed_val = Save.peek_seed()
@@ -100,6 +102,9 @@ func _ready() -> void:
 	add_child(settlement)
 	settlement.setup(self)
 	settlement.spawn_start_villagers()
+	towns = Towns.new()
+	add_child(towns)
+	towns.setup(self)
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -159,6 +164,8 @@ func _ready() -> void:
 		_run_vfx_shots()
 	elif "--wirtschaft" in OS.get_cmdline_user_args():
 		_run_economy_sim()
+	elif "--orte" in OS.get_cmdline_user_args():
+		_run_town_shots()
 
 
 func _add_npc(role: String, n: String, pos: Vector2) -> void:
@@ -208,6 +215,8 @@ func _local_spawn(initial: bool) -> void:
 func _spawn_group_at(center: Vector2, rmin: float, rmax: float) -> int:
 	var pos: Vector2 = world.land_point(center, rmin, rmax, 12)
 	if pos == Vector2.INF or pos.distance_to(world.camp_pos) < 1400.0:
+		return 0
+	if towns != null and towns.town_at(pos, 900.0) >= 0:
 		return 0
 	var z: int = clampi(world.zone_at_pos(pos), 1, Data.ZONES.size() - 1)
 	var table: Array = Data.ZONES[z]["table"]
@@ -718,7 +727,11 @@ func adapt_text() -> String:
 
 func zone_name() -> String:
 	if world.level_at(player.position) <= 0:
-		return "Dorf Morgenrot"
+		return "%s Morgenrot" % settlement.tier_name()
+	if towns != null:
+		var ti: int = towns.town_at(player.position, 300.0)
+		if ti >= 0:
+			return towns.list[ti]["name"]
 	return world.biome_name(player.position)
 
 
@@ -1243,6 +1256,39 @@ func _run_autotest() -> void:
 	var ec_big: Rect2 = stl.find_plot(Vector2(150, 110))
 	_check(ec_big.size.x > 0, "Größerer Ort findet weiteres Bauland")
 	stl.tier = ec_t0
+	print("=== Andere Orte ===")
+	_check(towns.list.size() >= 8, "%d Orte in der Welt" % towns.list.size())
+	var ec_t: Dictionary = towns.list[0]
+	_check((ec_t["pos"] as Vector2).distance_to(world.camp_pos) < 10000.0, "Nachbarort %s ist nah (%d m)" % [ec_t["name"], int((ec_t["pos"] as Vector2).distance_to(world.camp_pos) / 32.0)])
+	var ec_pops := 0
+	for t in towns.list:
+		ec_pops += int(t["pop"])
+	for i in 5:
+		towns.simulate_day()
+	var ec_gold := 0
+	for t in towns.list:
+		ec_gold += int(t["stock"]["gold"])
+	_check(ec_gold > 0 and towns.layout(ec_t).size() >= 2, "Orte wirtschaften und haben Häuser")
+	var ec_back: Vector2 = player.position
+	player.position = (ec_t["pos"] as Vector2) + Vector2(0, 300)
+	towns.check_t = 0.0
+	for i in 5:
+		await get_tree().physics_frame
+	_check(towns.near == int(ec_t["id"]) and towns.folk.size() > 0, "Ort wird beim Näherkommen aufgebaut (%d Bewohner unterwegs)" % towns.folk.size())
+	_check(zone_name() == str(ec_t["name"]), "Ortsname wird angezeigt")
+	for i in 30:
+		await get_tree().physics_frame
+	player.position = ec_back
+	towns.check_t = 0.0
+	for i in 5:
+		await get_tree().physics_frame
+	_check(towns.near == -1 and towns.folk.is_empty(), "Ort wird beim Weggehen wieder abgebaut")
+	for i in 8:
+		_local_spawn(true)
+	var ec_td: Dictionary = towns.to_dict()
+	ec_t["pop"] = 1
+	towns.from_dict(ec_td)
+	_check(int(ec_t["pop"]) > 1, "Orte werden gespeichert")
 	# Feld bestellen und ernten
 	if stl.fields.size() > 0:
 		stl.fields[0]["growth"] = 1.0
@@ -1290,6 +1336,8 @@ func _run_autotest() -> void:
 	_check(not player.downed and player.position.distance_to(world.camp_pos) < 100.0, "Rettung bringt Held ins Dorf")
 	_check(player.exhausted_t > 0.0, "Erschöpfung nach Rettung")
 	print("=== Wegsteine und Reisen ===")
+	for i in 4:
+		_local_spawn(true)
 	var enemies_before: int = get_tree().get_nodes_in_group("enemies").size()
 	var ws = world.nearest_waystones(world.camp_pos, 1)[0]
 	var ws_id: String = ws.id
@@ -1433,6 +1481,27 @@ func _shot(name: String) -> void:
 
 
 # Nur Landschaften und Orte fotografieren (godot -- --land)
+# Bilder der anderen Orte (godot -- --orte)
+func _run_town_shots() -> void:
+	hud.help_open = false
+	DirAccess.make_dir_recursive_absolute("user://shots")
+	for i in 3:
+		var t: Dictionary = towns.list[i]
+		print(towns.describe(t))
+		player.position = (t["pos"] as Vector2) + Vector2(0, 220)
+		world.load_all_now(player.position)
+		view3d.time_of_day = 0.45
+		for f in 90:
+			await get_tree().process_frame
+		await _shot("ort_%d" % i)
+		if i == 0:
+			view3d.time_of_day = 0.9
+			for f in 30:
+				await get_tree().process_frame
+			await _shot("ort_0_nacht")
+	get_tree().quit()
+
+
 # Wirtschafts-Probelauf: Tage schnell ablaufen lassen und das Lager ausgeben (nur zum Testen)
 func _run_economy_sim() -> void:
 	Settings.values["day"] = 0

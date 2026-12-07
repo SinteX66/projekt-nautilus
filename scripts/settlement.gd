@@ -276,6 +276,8 @@ func _new_day() -> void:
 		main.log_msg("Im Dorf wird das Essen knapp. Es werden keine Kinder geboren.", Color(1, 0.7, 0.5))
 	_economy_day()
 	_reconsider_jobs()
+	if main.towns != null:
+		main.towns.simulate_day()
 	_check_tier()
 	_immigrants()
 	# Älter werden
