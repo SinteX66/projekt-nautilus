@@ -65,7 +65,7 @@ const PL_MAP := {
 	"bush0": ["busch", 16], "bush1": ["busch", 16], "bush2": ["busch", 16], "reed": ["schilf", 20],
 	"chest": ["truhe", 20], "chest_open": ["truhe_offen", 20], "tent": ["zelt", 34],
 	"shrine": ["shrine_pl", 44], "waystone": ["wegstein", 46], "waystone_on": ["wegstein", 46],
-	"campfire": ["lagerfeuer", 18],
+	"campfire": ["lagerfeuer", 18], "darktree": ["dunkelbaum", 74],
 }
 const PL_TEX := {"t_plank": "fachwerk", "t_roof": "dachziegel"}
 const PL_GROUND := {"t_grass": "gras", "t_dirt": "erde", "t_cliff": "fels", "t_water": "wasser", "t_sand": "sand", "t_snow": "schnee"}
@@ -269,7 +269,10 @@ void fragment() {
 		if (id == 1) pt = (base.r > base.g * 1.05) ? texture(t_sand, puv).rgb : texture(t_dirt, puv).rgb;
 		if (id == 2) pt = texture(t_cliff, puv).rgb;
 		if (id == 3) pt = texture(t_snow, puv).rgb;
-		if (id == 4) pt = texture(t_water, puv + vec2(TIME * 0.05, TIME * 0.02)).rgb;
+		if (id == 4) {
+			pt = texture(t_water, puv * 0.5 + vec2(TIME * 0.03, TIME * 0.012)).rgb;
+			pt = mix(vec3(lum(pt)), pt, 0.55) * vec3(0.72, 0.82, 0.92);   // knalliges Türkis dämpfen
+		}
 		vec3 tint = clamp(base / max(vec3(0.05), mat_ref(id)), vec3(0.55), vec3(1.5));
 		c = pt * mix(vec3(1.0), tint, 0.55);
 	}
@@ -423,8 +426,12 @@ func _on_chunk_loaded(k: Vector2i, data: Dictionary) -> void:
 			"oak":
 				sp = spr("oak%d" % int(rnd * 2.0), pos, 1, 0.85 + rnd * 0.25, true, root)
 			"darktree":
-				sp = spr("pine%d" % int(rnd * 3.0), pos, 1, 0.95 + rnd * 0.3, true, root)
-				sp.modulate = Color(0.42, 0.55, 0.5)
+				if has_pl("darktree"):
+					sp = spr("darktree", pos, 1, 0.95 + rnd * 0.3, true, root)
+					sp.modulate = Color(0.8, 0.85, 0.85)
+				else:
+					sp = spr("pine%d" % int(rnd * 3.0), pos, 1, 0.95 + rnd * 0.3, true, root)
+					sp.modulate = Color(0.42, 0.55, 0.5)
 			"swamptree":
 				sp = spr("deadtree", pos, 1, 0.8 + rnd * 0.3, true, root)
 				sp.modulate = Color(0.55, 0.7, 0.5)
