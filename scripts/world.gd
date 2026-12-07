@@ -95,12 +95,17 @@ func build(s: int = 1) -> void:
 	z_index = -10
 	world_seed = s
 	gen = WorldGen.new(s)
+	n_hill = FastNoiseLite.new()
+	n_hill.seed = s * 3 + 11
+	n_hill.frequency = 1.0 / 28.0
+	n_hill.fractal_octaves = 3
 	var st: Vector2i = gen.find_start()
 	# Raster genau ausrichten: Spiel-Felder = Generator-Felder
 	var camp_tile := Vector2(floorf(camp_pos.x / WorldGen.TILE), floorf(camp_pos.y / WorldGen.TILE)) * WorldGen.TILE
 	origin = Vector2(st) * WorldGen.TILE - camp_tile
 	bounds = Rect2(-origin, Vector2(WorldGen.W, WorldGen.H) * WorldGen.TILE)
 	_edge_walls()
+	village_h = maxf(0.3, _height_gen((camp_pos.x + origin.x) / WorldGen.TILE, (camp_pos.y + origin.y) / WorldGen.TILE))
 	# Dorf
 	houses = [Rect2(230, 1290, 130, 95), Rect2(610, 1300, 150, 105), Rect2(270, 1760, 130, 95), Rect2(640, 1770, 125, 95)]
 	for h in houses:
@@ -133,6 +138,57 @@ func _edge_walls() -> void:
 	_static_rect(Rect2(b.position.x - 100, b.end.y, b.size.x + 200, 100))
 	_static_rect(Rect2(b.position.x - 100, b.position.y, 100, b.size.y))
 	_static_rect(Rect2(b.end.x, b.position.y, 100, b.size.y))
+
+
+# ---------- Höhen (Hügel, Hochebenen, Klippen) ----------
+const H_STEP := 1.15          # Höhe einer Geländestufe in Metern
+const H_BAND := 0.075         # Höhenstufe im Generator
+var village_h := 0.3
+
+
+var n_hill: FastNoiseLite
+
+
+func _height_gen(gx: float, gy: float) -> float:
+	var e: float = gen.elevation(gx, gy)
+	if e < 0.0:
+		return clampf(e * 5.0, -1.1, -0.35)
+	# Hügel: kleine Erhebungen alle paar Dutzend Meter, im Hochland stärker
+	var hill := n_hill.get_noise_2d(gx, gy) * 0.5 + 0.5
+	var amp := clampf(e * 11.0, 0.5, 5.5) * smoothstep(0.0, 0.03, e)
+	var t := e / H_BAND + hill * amp
+	var f := floorf(t) + smoothstep(0.86, 1.0, t - floorf(t))
+	return 0.12 + f * H_STEP
+
+
+# Höhe ohne Zwischenspeicher (Dorf wird eingeebnet)
+func height_raw_at(p: Vector2) -> float:
+	var g := (p + origin) / WorldGen.TILE
+	var h := _height_gen(g.x, g.y)
+	var d := p.distance_to(camp_pos)
+	if d < 1700.0:
+		h = lerpf(village_h, h, smoothstep(1050.0, 1700.0, d))
+	return h
+
+
+# Bodenhöhe in Metern an einer Spielposition (schnell aus geladenen Stücken)
+func height_at(p: Vector2) -> float:
+	var kx := floori(p.x / CHUNK_PX)
+	var ky := floori(p.y / CHUNK_PX)
+	var c = chunks.get(Vector2i(kx, ky))
+	if c == null:
+		return height_raw_at(p)
+	var hs: PackedFloat32Array = c["heights"]
+	var lx := (p.x - kx * CHUNK_PX) / WorldGen.TILE
+	var ly := (p.y - ky * CHUNK_PX) / WorldGen.TILE
+	var ix := clampi(int(lx), 0, CHUNK - 1)
+	var iy := clampi(int(ly), 0, CHUNK - 1)
+	var fx := lx - ix
+	var fy := ly - iy
+	var i0 := iy * (CHUNK + 1) + ix
+	var a := lerpf(hs[i0], hs[i0 + 1], fx)
+	var b := lerpf(hs[i0 + CHUNK + 1], hs[i0 + CHUNK + 2], fx)
+	return lerpf(a, b, fy)
 
 
 # ---------- Erzeugte Welt ----------
@@ -317,6 +373,12 @@ func _load_chunk(k: Vector2i) -> void:
 	for j in 34:
 		for i in 34:
 			bio[j * 34 + i] = biome_at(o + Vector2((i - 1) * T + T * 0.5, (j - 1) * T + T * 0.5))
+	# Höhen an den Feld-Ecken (33 × 33)
+	var hs := PackedFloat32Array()
+	hs.resize((CHUNK + 1) * (CHUNK + 1))
+	for j in CHUNK + 1:
+		for i in CHUNK + 1:
+			hs[j * (CHUNK + 1) + i] = height_raw_at(o + Vector2(i * T, j * T))
 	var body := StaticBody2D.new()
 	body.collision_layer = 1
 	body.position = o
@@ -339,6 +401,7 @@ func _load_chunk(k: Vector2i) -> void:
 	# Pflanzen und Felsen (für denselben Seed immer gleich)
 	var r := RandomNumberGenerator.new()
 	r.seed = hash(Vector3i(k.x, k.y, world_seed))
+	var my_pois := _roll_poi(k, o, bio)
 	var props := []
 	var obst := []
 	var my_herbs := []
@@ -349,6 +412,12 @@ func _load_chunk(k: Vector2i) -> void:
 			var jit := Vector2(r.randf_range(-24, 24), r.randf_range(-24, 24))
 			var p := o + Vector2((i + 0.5) * T, (j + 0.5) * T) + jit
 			if p.distance_squared_to(camp_pos) < VILLAGE_R * VILLAGE_R or p.distance_squared_to(dragon_pos) < 450.0 * 450.0:
+				continue
+			var near_poi := false
+			for pi in my_pois:
+				if p.distance_squared_to(pi["pos"]) < 200.0 * 200.0:
+					near_poi = true
+			if near_poi:
 				continue
 			if not PROPS.has(b):
 				continue
@@ -375,13 +444,85 @@ func _load_chunk(k: Vector2i) -> void:
 				herbs.append(hb)
 				my_herbs.append(hb)
 	add_child(body)
-	var data := {"biomes": bio, "props": props, "obst": obst, "body": body, "herbs": my_herbs}
+	# Orte: Säulen der Ruine blockieren
+	for pi in my_pois:
+		pois[pi["id"]] = pi
+		for q in pi.get("pillars", []):
+			obst.append([q, 14.0])
+			var cs := CollisionShape2D.new()
+			var sh := CircleShape2D.new()
+			sh.radius = 11.0
+			cs.shape = sh
+			cs.position = q - o
+			body.add_child(cs)
+	var data := {"biomes": bio, "heights": hs, "props": props, "obst": obst, "body": body, "herbs": my_herbs, "pois": my_pois}
 	chunks[k] = data
 	chunk_loaded.emit(k, data)
 
 
+# ---------- Orte voller Überraschungen ----------
+# ruine: Säulenring mit Truhe, bewacht von Untoten
+# lager: Monsterlager mit Anführer, Truhe erst nach dem Sieg
+# schrein: alter Stein, schenkt einen Segen
+# truhe: einsame Truhe – manchmal ein Hinterhalt
+const POI_KINDS := [["ruine", 3], ["lager", 4], ["schrein", 2], ["truhe", 3]]
+const POI_NAMES := {"ruine": "Vergessene Ruine", "lager": "Monsterlager", "schrein": "Alter Schrein", "truhe": "Verlorene Truhe"}
+var pois := {}          # id -> Ort (nur in geladenen Stücken)
+var poi_done := {}      # id -> true (geplündert / besiegt) oder Zeitpunkt (Schrein)
+var poi_seen := {}      # id -> [Position, Art] (auf der Karte sichtbar)
+
+
+func _roll_poi(k: Vector2i, o: Vector2, bio: PackedByteArray) -> Array:
+	var out := []
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = hash(Vector3i(k.x * 7 + 3, k.y * 13 + 5, world_seed + 99))
+	if r2.randf() > 0.34:
+		return out
+	# Platz in der Mitte des Stücks auf festem, flachem Land
+	for t in 10:
+		var i := r2.randi_range(6, CHUNK - 7)
+		var j := r2.randi_range(6, CHUNK - 7)
+		var b: int = bio[(j + 1) * 34 + i + 1]
+		if not WorldGen.WALKABLE[b] or b == WorldGen.GEBIRGE or b == WorldGen.STRAND:
+			continue
+		var p := o + Vector2((i + 0.5) * WorldGen.TILE, (j + 0.5) * WorldGen.TILE)
+		if p.distance_to(camp_pos) < 2600.0 or p.distance_to(dragon_pos) < 1500.0 or _near_waystone(p, 300.0):
+			continue
+		var total := 0
+		for row in POI_KINDS:
+			total += int(row[1])
+		var roll := r2.randi() % total
+		var kind: String = POI_KINDS[0][0]
+		for row in POI_KINDS:
+			roll -= int(row[1])
+			if roll < 0:
+				kind = row[0]
+				break
+		var id := "poi_%d_%d" % [k.x, k.y]
+		var pi := {"id": id, "kind": kind, "pos": p, "level": maxi(1, level_at(p)), "rnd": r2.randf()}
+		if kind == "ruine":
+			var pil := []
+			for a in 8:
+				if a == 2:
+					continue   # Lücke als Eingang
+				pil.append(p + Vector2.RIGHT.rotated(float(a) / 8.0 * TAU) * 120.0)
+			pi["pillars"] = pil
+		out.append(pi)
+		break
+	return out
+
+
+func poi_at(p: Vector2, dist: float):
+	for id in pois:
+		if p.distance_to(pois[id]["pos"]) < dist:
+			return pois[id]
+	return null
+
+
 func _unload_chunk(k: Vector2i) -> void:
 	var data: Dictionary = chunks[k]
+	for pi in data["pois"]:
+		pois.erase(pi["id"])
 	for hb in data["herbs"]:
 		herbs.erase(hb)
 	(data["body"] as Node).queue_free()

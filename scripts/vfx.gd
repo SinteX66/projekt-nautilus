@@ -73,7 +73,7 @@ static func col2_of(id: String) -> Color:
 
 
 func p3(p: Vector2, h: float = 0.0) -> Vector3:
-	return Vector3(p.x * S, h, p.y * S)
+	return v.to3(p, h)
 
 
 func _mat(additive: bool) -> StandardMaterial3D:

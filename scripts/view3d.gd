@@ -43,9 +43,15 @@ var time_of_day := 0.3      # 0 = Mitternacht, 0.25 = Morgen, 0.5 = Mittag, 0.75
 var t := 0.0
 var shake := 0.0
 var frame_dt := 0.016   # Zeit seit dem letzten Bild (für Effekte)
+var gloom_cur := 0.0
+
+
+static var terrain = null   # Welt (für Bodenhöhen)
 
 
 static func to3(p: Vector2, h: float = 0.0) -> Vector3:
+	if terrain != null:
+		h += terrain.height_at(p)
 	return Vector3(p.x * S, h, p.y * S)
 
 
@@ -69,6 +75,7 @@ func tex(n: String) -> Texture2D:
 # ---------- Aufbau ----------
 func build(m) -> void:
 	main = m
+	terrain = m.world
 	_environment()
 	_ground_setup()
 	_props()
@@ -161,9 +168,15 @@ uniform sampler2D t_grass : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_dirt : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_cliff : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_water : source_color, filter_nearest, repeat_enable;
+uniform sampler2D cloud_noise : filter_linear, repeat_enable;
 uniform vec2 camp;
+uniform float cloud_amt = 0.35;
 varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying vec3 wn;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lum(vec3 c) { return dot(c, vec3(0.333)); }
 vec3 mat_tex(int id, vec2 uv) {
@@ -189,9 +202,22 @@ void fragment() {
 		c = base * (0.85 + 0.25 * lum(t)) + vec3(0.06, 0.09, 0.12) * smoothstep(0.6, 0.95, w);
 		em = base * 0.08;
 	}
-	// Dorfwiese etwas heller, Trampelpfade
+	// Klippen: steile Hänge werden Fels
+	float steep = smoothstep(0.93, 0.8, wn.y);
+	if (id != 4 && steep > 0.0) {
+		vec3 rock = mix(texture(t_cliff, uv * 0.5).rgb, texture(t_dirt, uv).rgb, 0.4) * vec3(0.72, 0.68, 0.64);
+		if (id == 3) rock = mix(rock, vec3(0.85, 0.9, 0.95), 0.35);
+		c = mix(c, rock, steep);
+	}
+	// Klippenkante leicht aufhellen (wirkt plastischer)
+	c *= 1.0 + 0.1 * smoothstep(0.99, 0.95, wn.y) * (1.0 - steep);
+	// Dorfwiese etwas heller
 	float dv = length(px - camp);
 	if (dv < 420.0) { c = mix(c, c * vec3(1.08, 1.06, 0.9), smoothstep(420.0, 320.0, dv)); }
+	// ziehende Wolkenschatten
+	vec2 cuv = wp.xz / 140.0 + vec2(TIME * 0.006, TIME * 0.0025);
+	float cl = texture(cloud_noise, cuv).r;
+	c *= 1.0 - cloud_amt * smoothstep(0.52, 0.68, cl);
 	ALBEDO = c;
 	EMISSION = em;
 	ROUGHNESS = id == 4 ? 0.25 : 0.95;
@@ -202,6 +228,59 @@ void fragment() {
 const BIOME_MAT := [4, 4, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 3, 2, 2, 3]
 var ground_shader: Shader
 var chunk_nodes := {}   # Vector2i -> {"root", "tall": [], "deco": []}
+
+
+var ground_mats := []
+var cloud_tex: NoiseTexture2D
+
+
+func _cloud_tex() -> NoiseTexture2D:
+	if cloud_tex == null:
+		cloud_tex = NoiseTexture2D.new()
+		cloud_tex.width = 256
+		cloud_tex.height = 256
+		cloud_tex.seamless = true
+		var n := FastNoiseLite.new()
+		n.frequency = 0.012
+		n.fractal_octaves = 4
+		cloud_tex.noise = n
+	return cloud_tex
+
+
+# Boden-Gitter eines Stücks mit echten Höhen (33 × 33 Punkte, 2 m Abstand)
+func _terrain_mesh(hs: PackedFloat32Array) -> ArrayMesh:
+	var n: int = main.world.CHUNK
+	var st := 64.0 * S
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var norms := PackedVector3Array()
+	verts.resize((n + 1) * (n + 1))
+	uvs.resize(verts.size())
+	norms.resize(verts.size())
+	for j in n + 1:
+		for i in n + 1:
+			var idx := j * (n + 1) + i
+			verts[idx] = Vector3(i * st, hs[idx], j * st)
+			uvs[idx] = Vector2(float(i) / n, float(j) / n)
+			var hl: float = hs[j * (n + 1) + maxi(i - 1, 0)]
+			var hr: float = hs[j * (n + 1) + mini(i + 1, n)]
+			var hu: float = hs[maxi(j - 1, 0) * (n + 1) + i]
+			var hd: float = hs[mini(j + 1, n) * (n + 1) + i]
+			norms[idx] = Vector3(hl - hr, 2.0 * st, hu - hd).normalized()
+	var ind := PackedInt32Array()
+	for j in n:
+		for i in n:
+			var a := j * (n + 1) + i
+			ind.append_array([a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_INDEX] = ind
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 func _ground_setup() -> void:
@@ -236,12 +315,12 @@ func _on_chunk_loaded(k: Vector2i, data: Dictionary) -> void:
 	mat.set_shader_parameter("t_cliff", tex("t_cliff"))
 	mat.set_shader_parameter("t_water", tex("t_water"))
 	mat.set_shader_parameter("camp", main.world.camp_pos)
+	mat.set_shader_parameter("cloud_noise", _cloud_tex())
+	ground_mats.append(mat)
 	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	var size: float = main.world.CHUNK_PX * S
-	pm.size = Vector2(size, size)
-	mi.mesh = pm
-	mi.position = to3((Vector2(k) + Vector2(0.5, 0.5)) * main.world.CHUNK_PX)
+	mi.mesh = _terrain_mesh(data["heights"])
+	var o: Vector2 = Vector2(k) * main.world.CHUNK_PX
+	mi.position = Vector3(o.x * S, 0, o.y * S)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
@@ -304,7 +383,66 @@ func _on_chunk_loaded(k: Vector2i, data: Dictionary) -> void:
 		if kind == "grass" or kind == "reed":
 			sp.visible = deco_on
 			deco_sprites.append(sp)
+	# Orte
+	for pi in data.get("pois", []):
+		_build_poi(pi, root, tl)
 	chunk_nodes[k] = {"root": root, "tall": tl, "deco": dl}
+
+
+var poi_chests := {}   # Ort-id -> Truhen-Sprite
+
+
+func _build_poi(pi: Dictionary, root: Node3D, tl: Array) -> void:
+	var c: Vector2 = pi["pos"]
+	var id: String = pi["id"]
+	match str(pi["kind"]):
+		"ruine":
+			for q in pi["pillars"]:
+				var sp := spr("pillar", to3(q), 1, 1.25, true, root)
+				sp.modulate = Color(0.85, 0.85, 0.8)
+				tl.append(sp)
+				tall.append(sp)
+			for i in 5:
+				spr("bones" if i % 2 == 0 else "rock", to3(c + Vector2.RIGHT.rotated(i * 1.3) * 70.0), 1, 1.0, false, root)
+			poi_chests[id] = spr("chest", to3(c), 1, 1.3, true, root)
+		"lager":
+			for i in 3:
+				var tp := c + Vector2.RIGHT.rotated(i * 2.09 - 1.57) * 130.0
+				tl.append(spr("tent", to3(tp), 1, 1.4, true, root))
+				tall.append(tl[-1])
+			spr("campfire", to3(c), 1, 1.3, true, root)
+			var fl := OmniLight3D.new()
+			fl.light_color = Color(1, 0.55, 0.2)
+			fl.omni_range = 7.0
+			fl.light_energy = 2.2
+			fl.position = to3(c, 0.8)
+			root.add_child(fl)
+			for i in 3:
+				spr("crate", to3(c + Vector2(-70 + i * 24, 70)), 1, 1.1, true, root)
+			poi_chests[id] = spr("chest", to3(c + Vector2(0, 40)), 1, 1.3, true, root)
+		"schrein":
+			var sp := spr("shrine", to3(c), 1, 1.35, true, root)
+			glow_spr(sp, "shrine_glow", 5.0)
+			var l := OmniLight3D.new()
+			l.light_color = Color(1, 0.85, 0.5)
+			l.omni_range = 5.0
+			l.light_energy = 1.6
+			l.position = to3(c, 1.6)
+			root.add_child(l)
+			root.add_child(_particles(to3(c, 0.3), Color(1, 0.85, 0.45), 16, 0.05, Vector3(1.2, 0.2, 1.2), Vector3(0, 0.6, 0), 3.0, 5.0))
+		"truhe":
+			spr("bones", to3(c + Vector2(-40, 18)), 1, 1.0, false, root)
+			spr("rock", to3(c + Vector2(36, -12)), 1, 1.2, false, root)
+			poi_chests[id] = spr("chest", to3(c), 1, 1.3, true, root)
+
+
+func _sync_pois() -> void:
+	for id in poi_chests.keys():
+		var sp = poi_chests[id]
+		if not is_instance_valid(sp):
+			poi_chests.erase(id)
+			continue
+		(sp as Sprite3D).texture = tex("chest_open") if main.world.poi_done.has(id) else tex("chest")
 
 
 func _on_chunk_unloaded(k: Vector2i) -> void:
@@ -315,6 +453,8 @@ func _on_chunk_unloaded(k: Vector2i) -> void:
 		tall.erase(sp)
 	for sp in cn["deco"]:
 		deco_sprites.erase(sp)
+	var gmi: MeshInstance3D = cn["root"].get_child(0)
+	ground_mats.erase(gmi.material_override)
 	(cn["root"] as Node).queue_free()
 	chunk_nodes.erase(k)
 
@@ -517,7 +657,7 @@ func _particles(pos: Vector3, col: Color, amount: int, size: float, box: Vector3
 # ---------- Tag und Nacht ----------
 # Stimmungen: [Sonnenwinkel, Sonnenfarbe, Sonnenkraft, Himmel oben, Horizont, Umgebungslicht, Umgebungskraft, Nebelfarbe, Lampen]
 const MOODS := {
-	"nacht": [Vector3(-40, 30, 0), Color(0.55, 0.65, 1.0), 0.35, Color(0.02, 0.03, 0.08), Color(0.08, 0.1, 0.2), Color(0.18, 0.22, 0.42), 0.4, Color(0.1, 0.12, 0.2), 3.0],
+	"nacht": [Vector3(-48, 35, 0), Color(0.62, 0.72, 1.0), 0.75, Color(0.03, 0.05, 0.12), Color(0.12, 0.16, 0.3), Color(0.32, 0.38, 0.62), 0.75, Color(0.14, 0.17, 0.28), 3.0],
 	"morgen": [Vector3(-20, 70, 0), Color(1.0, 0.75, 0.6), 1.1, Color(0.25, 0.3, 0.55), Color(0.9, 0.65, 0.5), Color(0.45, 0.42, 0.55), 0.5, Color(0.55, 0.45, 0.5), 0.8],
 	"tag": [Vector3(-52, -30, 0), Color(1.0, 0.95, 0.85), 1.5, Color(0.3, 0.45, 0.75), Color(0.7, 0.78, 0.85), Color(0.6, 0.65, 0.75), 0.6, Color(0.6, 0.66, 0.75), 0.0],
 	"abend": [Vector3(-18, -60, 0), Color(1.0, 0.62, 0.38), 1.3, Color(0.16, 0.14, 0.3), Color(0.85, 0.45, 0.3), Color(0.38, 0.33, 0.5), 0.55, Color(0.5, 0.36, 0.42), 2.2],
@@ -547,10 +687,21 @@ func apply_light() -> void:
 	var k: float = clampf((time_of_day - a[0]) / span, 0.0, 1.0)
 	var ma: Array = MOODS[a[1]]
 	var mb: Array = MOODS[b[1]]
-	# Gebiet: je weiter östlich, desto düsterer (Drachenhorst rötlich)
-	var px: float = main.player.position.x
-	var gloom: float = clampf((px - 2200.0) / 500.0, 0.0, 1.0) * 0.7 + clampf((px - 3700.0) / 1500.0, 0.0, 1.0) * 0.3
-	var ember: float = clampf((px - 5000.0) / 600.0, 0.0, 1.0) * 0.6
+	# Gebiet: Dunkelwald und Sumpf düster, beim Drachenhorst rötlich (weich überblendet)
+	var w = main.world
+	var bio: int = w.biome_at(main.player.position)
+	var g_want := 0.0
+	if bio == w.WorldGen.DUNKELWALD:
+		g_want = 0.8
+	elif bio == w.WorldGen.SUMPF:
+		g_want = 0.5
+	gloom_cur = move_toward(gloom_cur, g_want, frame_dt * 0.4)
+	var gloom: float = gloom_cur
+	var ember: float = (1.0 - smoothstep(1500.0, 4000.0, main.player.position.distance_to(w.dragon_pos))) * 0.6
+	# Mond: nachts Wolken-Schatten schwächer
+	var cloud_k: float = 0.35 * clampf(lerpf(ma[2], mb[2], k) / 1.5, 0.3, 1.0)
+	for gm in ground_mats:
+		(gm as ShaderMaterial).set_shader_parameter("cloud_amt", cloud_k)
 	var ra: Vector3 = ma[0]
 	var rb: Vector3 = mb[0]
 	sun.rotation_degrees = ra.lerp(rb, k)
@@ -588,6 +739,7 @@ func _process(delta: float) -> void:
 	_sync_shots()
 	_sync_loot()
 	_sync_herbs()
+	_sync_pois()
 	_sync_stones()
 	_sync_village(delta)
 	_fade_occluders()

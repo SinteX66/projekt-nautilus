@@ -30,6 +30,7 @@ var marks := []        # Todesmarken: [Gegner, Restzeit, gesammelter Schaden]
 var runes := []        # Runenfallen: [Position, Restzeit]
 var storm := []        # Runensturm: [Position, Verzögerung]
 var kraft_t := 0.0     # Krafttrank
+var segen_t := 0.0     # Segen eines Schreins
 var sharp_t := 0.0     # Schärfen
 var regen_t := 0.0     # Kräuter kauen
 var regen_rate := 0.0
@@ -143,6 +144,8 @@ func power_mult() -> float:
 		m *= 1.4
 	if kraft_t > 0.0:
 		m *= 1.25
+	if segen_t > 0.0:
+		m *= 1.15
 	if sharp_t > 0.0:
 		m *= 1.2
 	return m
@@ -379,6 +382,9 @@ func absorb(d: float) -> float:
 # ---------- Pfade: laufende Effekte ----------
 func _tick_paths(delta: float) -> void:
 	kraft_t = maxf(0.0, kraft_t - delta)
+	if segen_t > 0.0:
+		segen_t = maxf(0.0, segen_t - delta)
+		p.hp = minf(p.max_hp, p.hp + p.max_hp * 0.006 * delta)
 	sharp_t = maxf(0.0, sharp_t - delta)
 	if regen_t > 0.0:
 		regen_t -= delta

@@ -113,3 +113,93 @@ snowpine()
 reed()
 jungletree()
 print("fertig")
+
+
+# ---------- Orte: Truhe, Zelt, Schrein ----------
+def rect(im, x0, y0, x1, y1, c):
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            px(im, x, y, c)
+
+
+def chest(open_=False):
+    im = Image.new("RGBA", (24, 20), (0, 0, 0, 0))
+    wood, dark, gold = (130, 82, 42, 255), (72, 44, 24, 255), (230, 190, 70, 255)
+    rect(im, 2, 9, 22, 19, wood)
+    for x in range(2, 22):
+        px(im, x, 18, dark); px(im, x, 9, dark)
+    for y in range(9, 19):
+        px(im, 2, y, dark); px(im, 21, y, dark); px(im, 7, y, gold); px(im, 16, y, gold)
+    if open_:
+        rect(im, 3, 4, 21, 9, (40, 26, 16, 255))
+        rect(im, 4, 6, 20, 9, (250, 210, 80, 255))   # Gold innen
+        for x in range(5, 19, 3):
+            px(im, x, 6, (255, 245, 170, 255))
+        rect(im, 2, 0, 22, 4, wood)
+        for x in range(2, 22):
+            px(im, x, 0, dark)
+    else:
+        rect(im, 2, 3, 22, 9, (150, 96, 50, 255))
+        for x in range(3, 21):
+            px(im, x, 2, dark)
+        for y in range(3, 9):
+            px(im, 7, y, gold); px(im, 16, y, gold)
+        rect(im, 10, 8, 14, 12, gold)
+        px(im, 11, 10, dark); px(im, 12, 10, dark)
+    im.save(OUT + ("chest_open.png" if open_ else "chest.png"))
+
+
+def tent():
+    im = Image.new("RGBA", (48, 34), (0, 0, 0, 0))
+    for y in range(4, 34):
+        k = (y - 4) / 30.0
+        half = int(4 + k * 20)
+        for x in range(24 - half, 24 + half):
+            side = x < 24
+            c = (122, 92, 64, 255) if side else (98, 72, 50, 255)
+            if (x + y) % 9 == 0:
+                c = (88, 64, 44, 255)
+            px(im, x, y, c)
+    for y in range(16, 34):   # Eingang
+        k = (y - 16) / 18.0
+        half = int(1 + k * 6)
+        for x in range(24 - half, 24 + half):
+            px(im, x, y, (30, 20, 14, 255))
+    for y in range(0, 6):
+        px(im, 24, y, (70, 50, 30, 255))
+    rect(im, 25, 0, 31, 4, (150, 40, 30, 255))   # Fahne
+    im.save(OUT + "tent.png")
+
+
+def shrine():
+    im = Image.new("RGBA", (30, 44), (0, 0, 0, 0))
+    g = Image.new("RGBA", (30, 44), (0, 0, 0, 0))
+    stone, dark, light = (150, 146, 140, 255), (90, 86, 82, 255), (190, 186, 178, 255)
+    rect(im, 3, 36, 27, 44, dark)
+    rect(im, 5, 34, 25, 38, stone)
+    rect(im, 10, 8, 20, 34, stone)
+    for y in range(8, 34):
+        px(im, 10, y, light); px(im, 19, y, dark)
+    rect(im, 8, 4, 22, 9, stone)
+    for x in range(8, 22):
+        px(im, x, 4, light)
+    # leuchtende Rune (eigene Leucht-Ebene)
+    for y in range(13, 29):
+        px(g, 15, y, (255, 220, 120, 255))
+    for d in range(4):
+        px(g, 15 - d, 18 + d, (255, 220, 120, 255)); px(g, 15 + d, 18 + d, (255, 220, 120, 255))
+    for (x, y) in [(13, 12), (17, 12), (15, 10)]:
+        px(g, x, y, (255, 240, 180, 255))
+    for y in range(44):
+        for x in range(30):
+            if g.getpixel((x, y))[3] > 0:
+                im.putpixel((x, y), (255, 214, 120, 255))
+    im.save(OUT + "shrine.png")
+    g.save(OUT + "shrine_glow.png")
+
+
+chest(False)
+chest(True)
+tent()
+shrine()
+print("Orte fertig")

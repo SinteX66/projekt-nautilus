@@ -57,6 +57,8 @@ static func collect(main) -> Dictionary:
 		"adapt": [main.adapt_unblock, main.adapt_feint],
 		"hint": main.hint_enabled,
 		"waystones": main.active_waystones(),
+		"pois_done": main.world.poi_done,
+		"pois_seen": _seen_out(main.world.poi_seen),
 		"kills": main.kills,
 		"dragon_respawn": main.dragon_respawn,
 		"time_of_day": main.view3d.time_of_day if main.view3d != null else 0.3,
@@ -70,6 +72,14 @@ static func write(main, path: String = PATH) -> bool:
 	f.store_string(JSON.stringify(collect(main), "\t"))
 	f.close()
 	return true
+
+
+static func _seen_out(seen: Dictionary) -> Dictionary:
+	var out := {}
+	for id in seen:
+		var v: Array = seen[id]
+		out[id] = [v[0].x, v[0].y, v[1]]
+	return out
 
 
 # Welt-Seed aus dem Spielstand (0 = kein Spielstand oder alte Version ohne Seed)
@@ -166,6 +176,13 @@ static func read(main, path: String = PATH) -> bool:
 	for id in p.skills:
 		if sk.has(id):
 			p.skills[id] = {"lvl": int(sk[id].get("lvl", 1)), "xp": float(sk[id].get("xp", 0.0))}
+	if int(data.get("version", 1)) >= 3:
+		main.world.poi_done = data.get("pois_done", {})
+		var sn: Dictionary = data.get("pois_seen", {})
+		main.world.poi_seen = {}
+		for id in sn:
+			var a: Array = sn[id]
+			main.world.poi_seen[id] = [Vector2(float(a[0]), float(a[1])), str(a[2])]
 	var vil: Dictionary = data.get("village", {})
 	for k in main.village:
 		main.village[k] = int(vil.get(k, 0))

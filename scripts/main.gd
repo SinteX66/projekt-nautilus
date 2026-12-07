@@ -152,6 +152,8 @@ func _ready() -> void:
 		_run_autotest()
 	elif "--shots" in OS.get_cmdline_user_args():
 		_run_shots()
+	elif "--land" in OS.get_cmdline_user_args():
+		_run_land_shots()
 	elif "--vfx" in OS.get_cmdline_user_args():
 		_run_vfx_shots()
 
@@ -183,7 +185,7 @@ func _local_spawn(initial: bool) -> void:
 	var near := 0
 	for e in get_tree().get_nodes_in_group("enemies"):
 		var d: float = e.position.distance_to(player.position)
-		if d > DESPAWN_R:
+		if d > DESPAWN_R and not (e.has_meta("poi") and world.pois.has(str(e.get_meta("poi")))):
 			if e.type_id == "drache":
 				dragon_alive = false
 			zone_counts[e.zone] = int(zone_counts.get(e.zone, 1)) - 1
@@ -262,6 +264,11 @@ func interact_target() -> Array:
 	for id in world.stations:
 		if player.position.distance_to(world.stations[id]) < 70.0:
 			return ["station", id]
+	var pi = world.poi_at(player.position, 70.0)
+	if pi == null:
+		pi = world.poi_at(player.position - Vector2(0, 40), 50.0)
+	if pi != null and poi_open(pi):
+		return ["poi", pi["id"]]
 	var best := -1
 	var bd := 45.0
 	for i in world.herbs.size():
@@ -422,6 +429,7 @@ func _physics_process(delta: float) -> void:
 			h[2] = maxf(0.0, float(h[2]) - delta)
 	# Welt bleibt monsterverseucht: Nachschub abseits des Spielers
 	world.update_chunks(player.position, 1)
+	_poi_tick()
 	spawn_t -= delta
 	if spawn_t <= 0.0:
 		spawn_t = 1.5
@@ -534,6 +542,109 @@ func travel_block_reason() -> String:
 	if in_combat():
 		return "Nicht während eines Kampfes!"
 	return ""
+
+
+# ---------- Orte: Ruinen, Lager, Schreine, Truhen ----------
+var poi_guards := {}   # Ort-id -> true, solange seine Wächter erschaffen sind
+
+
+func _poi_tick() -> void:
+	for id in poi_guards.keys():
+		if not world.pois.has(id):
+			poi_guards.erase(id)
+	for id in world.pois:
+		var pi: Dictionary = world.pois[id]
+		var d: float = player.position.distance_to(pi["pos"])
+		if d < 700.0 and not world.poi_seen.has(id):
+			world.poi_seen[id] = [pi["pos"], pi["kind"]]
+			var nm: String = world.POI_NAMES[pi["kind"]]
+			hud.show_zone(nm, "Entdeckt  ·  Stufe %d" % int(pi["level"]))
+			log_msg("Entdeckt: %s. Sie steht jetzt auf deiner Karte." % nm, Color(1, 0.85, 0.5))
+			sfx("levelup", 1.3)
+		if d < 2200.0 and not poi_guards.has(id) and not world.poi_done.has(id):
+			poi_guards[id] = true
+			_spawn_poi_guards(pi)
+
+
+func _spawn_poi_guards(pi: Dictionary) -> void:
+	var lv: int = int(pi["level"])
+	var c: Vector2 = pi["pos"]
+	pack_counter += 1
+	var list := []
+	match str(pi["kind"]):
+		"ruine":
+			for i in 3:
+				list.append(["skelett", lv, c + Vector2.RIGHT.rotated(i * 2.1) * 60.0])
+		"lager":
+			var z: int = clampi(world.zone_at_pos(c), 1, Data.ZONES.size() - 1)
+			var table: Array = Data.ZONES[z]["table"]
+			for i in 4:
+				var row: Array = table[i % table.size()]
+				list.append([row[0], lv, c + Vector2.RIGHT.rotated(i * 1.57 + 0.4) * 110.0])
+			list.append(["ork" if lv >= 6 else "goblin", lv + 3, c + Vector2(0, -30), true])
+	for g in list:
+		var e = _spawn_enemy(g[0], clampi(int(g[1]), 1, 40), g[2], pack_counter)
+		e.set_meta("poi", pi["id"])
+		if g.size() > 3:
+			e.display_name = "Anführer " + e.display_name
+			e.max_hp *= 2.2
+			e.hp = e.max_hp
+			e.xp_value *= 3.0
+
+
+func poi_guards_alive(id: String) -> int:
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.has_meta("poi") and str(e.get_meta("poi")) == id:
+			n += 1
+	return n
+
+
+# Kann man den Ort gerade benutzen (Truhe öffnen / Segen holen)?
+func poi_open(pi: Dictionary) -> bool:
+	if str(pi["kind"]) == "schrein":
+		return playtime >= float(world.poi_done.get(pi["id"], -1.0))
+	return not world.poi_done.has(pi["id"])
+
+
+func use_poi(id: String) -> void:
+	var pi: Dictionary = world.pois.get(id, {})
+	if pi.is_empty() or not poi_open(pi):
+		return
+	var kind: String = pi["kind"]
+	if kind == "schrein":
+		player.ab.segen_t = 300.0
+		world.poi_done[id] = playtime + 600.0
+		big_notice("SEGEN ERHALTEN", "Die alten Götter stärken dich: +15 % Schaden und Heilung für 5 Minuten.")
+		sfx("levelup", 1.0)
+		return
+	var alive := poi_guards_alive(id)
+	if alive > 0:
+		log_msg("Die Truhe ist bewacht. Besiege erst die %d Wächter!" % alive, Color(1, 0.6, 0.4))
+		return
+	world.poi_done[id] = true
+	var lv: int = int(pi["level"])
+	var bonus := 1 if kind != "truhe" else 0
+	var gold := roundi(randf_range(12.0, 30.0) * (1.0 + lv * 0.2) * (1.6 if kind == "lager" else 1.0))
+	spawn_loot("gold", 0, gold, pi["pos"] + Vector2(0, 20))
+	var gear := []
+	for iid in Data.ITEMS:
+		if str(Data.ITEMS[iid].get("type", "")) in Data.SLOTS and iid != "drachenpanzer":
+			gear.append(iid)
+	for i in (2 if kind != "truhe" else 1):
+		var gid: String = gear[randi() % gear.size()]
+		spawn_loot(gid, roll_rarity(lv, bonus), 1, pi["pos"] + Vector2(randf_range(-30, 30), 30))
+	spawn_loot("heiltrank" if lv < 8 else "grosser_heiltrank", 0, 1, pi["pos"] + Vector2(20, 10))
+	log_msg("Du öffnest die Truhe: %d Gold und Beute!" % gold, Color(1, 0.85, 0.4))
+	sfx("pickup", 0.8)
+	# Überraschung: manche einsame Truhe ist ein Köder
+	if kind == "truhe" and float(pi["rnd"]) < 0.35:
+		pack_counter += 1
+		var z: int = clampi(world.zone_at_pos(pi["pos"]), 1, Data.ZONES.size() - 1)
+		var row: Array = Data.ZONES[z]["table"][0]
+		for i in 3:
+			_spawn_enemy(row[0], lv, pi["pos"] + Vector2.RIGHT.rotated(i * 2.1 + 0.5) * 180.0, pack_counter)
+		big_notice("HINTERHALT!", "Die Truhe war ein Köder.")
 
 
 # Held versetzen: Umgebung sofort laden und mit Monstern füllen
@@ -1259,6 +1370,49 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % name)
 	print("shot ", name)
+
+
+# Nur Landschaften und Orte fotografieren (godot -- --land)
+func _run_land_shots() -> void:
+	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir() + "/shots")
+	if creation.open:
+		creation.finish()
+	hud.help_open = false
+	view3d.time_of_day = 0.45
+	player.level = 30
+	player.max_hp = 2000.0
+	player.hp = 2000.0
+	var vis := 0
+	for bset in [[WorldGenRef.WALD], [WorldGenRef.DUNKELWALD], [WorldGenRef.WUESTE], [WorldGenRef.TAIGA], [WorldGenRef.SCHNEE], [WorldGenRef.SUMPF], [WorldGenRef.DSCHUNGEL], [WorldGenRef.GEBIRGE], [WorldGenRef.STRAND], [WorldGenRef.STEPPE]]:
+		var bp := _find_biome(bset)
+		if bp == Vector2.INF:
+			continue
+		vis += 1
+		teleport(bp)
+		_clear_enemies_near(bp, 3000.0)
+		await get_tree().create_timer(1.5).timeout
+		await _shot("L%02d_%s" % [vis, world.biome_name(bp)])
+	# Orte suchen
+	var want := {"ruine": true, "lager": true, "schrein": true, "truhe": true}
+	for t in 60:
+		if want.is_empty():
+			break
+		var p := test_spot(3000.0 + t * 400.0)
+		teleport(p)
+		for id in world.pois:
+			var pi: Dictionary = world.pois[id]
+			if want.has(pi["kind"]):
+				want.erase(pi["kind"])
+				teleport(pi["pos"] + Vector2(0, 160))
+				await get_tree().create_timer(1.5).timeout
+				await _shot("P_%s" % pi["kind"])
+				break
+	view3d.time_of_day = 0.0
+	teleport(test_spot(2600.0))
+	_clear_enemies_near(player.position, 3000.0)
+	await get_tree().create_timer(1.5).timeout
+	await _shot("N_nacht_wald")
+	get_tree().quit()
 
 
 # Nur die Fähigkeits-Effekte fotografieren (godot -- --vfx)

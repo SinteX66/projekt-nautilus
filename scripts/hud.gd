@@ -60,6 +60,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if it.size() > 0:
 			if it[0] == "station":
 				main.crafting.open_station(it[1])
+			elif it[0] == "poi":
+				main.use_poi(it[1])
 			else:
 				main.gather(int(it[1]))
 			get_viewport().set_input_as_handled()
@@ -302,6 +304,16 @@ func _draw_map(vs: Vector2) -> void:
 	draw_texture_rect(map_tex, mr, false)
 	draw_rect(mr, Color(0.1, 0.08, 0.05), false, 2.0)
 	_to(Vector2(mr.position.x + 8, mr.end.y - 20), "Welt-Seed %d  ·  32 × 24 km" % main.world.world_seed, 12, Color(TXT, 0.85))
+	# entdeckte Orte
+	var pcol := {"ruine": Color(0.8, 0.78, 0.7), "lager": Color(1, 0.4, 0.3), "schrein": Color(1, 0.85, 0.4), "truhe": Color(0.95, 0.75, 0.35)}
+	for id in main.world.poi_seen:
+		var sv: Array = main.world.poi_seen[id]
+		var pp2 := _map_pos(mr, sv[0])
+		var cc: Color = pcol.get(sv[1], TXT)
+		if main.world.poi_done.has(id) and sv[1] != "schrein":
+			cc = Color(cc, 0.35)
+		draw_rect(Rect2(pp2 - Vector2(4, 4), Vector2(8, 8)), cc)
+		draw_rect(Rect2(pp2 - Vector2(4, 4), Vector2(8, 8)), Color(0, 0, 0, 0.7), false, 1.0)
 	# Dorf, Drache
 	var vp := _map_pos(mr, main.world.camp_pos)
 	draw_circle(vp, 10, Color(0.85, 0.55, 0.25))
@@ -502,6 +514,13 @@ func _draw() -> void:
 			var label := ""
 			if it[0] == "station":
 				label = "E  –  Alchemietisch: Tränke brauen" if it[1] == "alchemie" else "E  –  Amboss: Schmieden"
+			elif it[0] == "poi":
+				var pk: String = main.world.pois[it[1]]["kind"]
+				if pk == "schrein":
+					label = "E  –  Am Schrein beten (Segen)"
+				else:
+					var al: int = main.poi_guards_alive(it[1])
+					label = "E  –  Truhe öffnen" if al == 0 else "Truhe bewacht  –  noch %d Wächter" % al
 			else:
 				var hid: String = main.world.herbs[int(it[1])][1]
 				var need: int = int(Data.HERB_NEED.get(hid, 1))
