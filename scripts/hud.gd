@@ -157,6 +157,7 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 	var shown := 0
 	var folk_list: Array = get_tree().get_nodes_in_group("npcs")
 	folk_list.append_array(get_tree().get_nodes_in_group("townsfolk"))
+	folk_list.append_array(get_tree().get_nodes_in_group("adventurers"))
 	for n in folk_list:
 		if shown >= 12:
 			break
@@ -181,7 +182,7 @@ func _draw_world_labels(vs: Vector2, p) -> void:
 			tag = "%s · %s · %d Jahre" % [n.npc_name, n.role_name(), int(n.age)]
 		if n.partner != "":
 			tag += "  ♥"
-		_lbl(Vector2(top.x, y), tag, 11, Color(0.8, 0.9, 1.0))
+		_lbl(Vector2(top.x, y), tag, 11, Color(1.0, 0.85, 0.5) if n.is_in_group("adventurers") else Color(0.8, 0.9, 1.0))
 		var foot: Vector2 = v.to_screen(n.position, 0.0)
 		_lbl(foot + Vector2(0, 16), n.action, 10, Color(0.85, 0.85, 0.8, 0.9))
 		if n.carrying > 0:
@@ -467,6 +468,7 @@ func _draw_minimap(vs: Vector2, p) -> void:
 			draw_circle(c + d, 2.2, Color(0.95, 0.25, 0.2))
 	var mm_folk: Array = main.get_tree().get_nodes_in_group("npcs")
 	mm_folk.append_array(main.get_tree().get_nodes_in_group("townsfolk"))
+	mm_folk.append_array(main.get_tree().get_nodes_in_group("adventurers"))
 	for n in mm_folk:
 		if not n.visible:
 			continue
@@ -661,7 +663,7 @@ func _draw_village(vs: Vector2) -> void:
 	var st = main.settlement
 	var all_npcs: Array = st.villagers() if st != null else get_tree().get_nodes_in_group("npcs")
 	var npcs = all_npcs.slice(0, 6)
-	var h := 122.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
+	var h := 138.0 + npcs.size() * 18.0 + (16.0 if all_npcs.size() > npcs.size() else 0.0)
 	var r := Rect2(vs.x - 374, 186, 360, h)
 	_panel(r)
 	var title := "%s Morgenrot" % (st.tier_name() if st != null else "Dorf")
@@ -681,6 +683,8 @@ func _draw_village(vs: Vector2) -> void:
 	if st != null and st.tier < Data.TIERS.size() - 1:
 		var miss: String = st.next_tier_missing()
 		var nt: String = str(Data.TIERS[st.tier + 1][0])
+		if main.adventurers != null:
+			_t(Vector2(gx, gy + 50.0), "Abenteurer in der Welt: %d  ·  Besuche hier: %d  ·  ließen %d Gold da" % [main.adventurers.alive_count(), main.adventurers.visits, main.adventurers.earned], 11, Color(1.0, 0.85, 0.5))
 		_t(Vector2(gx, gy + 34.0), ("Nächste Stufe %s: noch %s" % [nt, miss]) if miss != "" else ("Bereit für: %s" % nt), 11, Color(0.85, 0.8, 0.6))
 	if st != null:
 		var kids := 0
@@ -692,7 +696,7 @@ func _draw_village(vs: Vector2) -> void:
 		if st.has_project():
 			var pt: Dictionary = st.project_target()
 			_t(r.position + Vector2(14, 42), "Bau: %s %d %%" % [st.project_name(), int(float(pt.get("progress", 0.0)) * 100.0)], 11, Color(0.95, 0.85, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, 332)
-	var y := r.position.y + 120.0
+	var y := r.position.y + 136.0
 	for n in npcs:
 		var s := "%s, %s Lv %d  ·  %s %d" % [n.npc_name, n.role_name(), n.level, n.prof_name(), n.prof_lvl]
 		_t(Vector2(r.position.x + 14, y), s, 12, TXT)

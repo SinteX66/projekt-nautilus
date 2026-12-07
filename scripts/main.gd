@@ -9,6 +9,7 @@ const Enemy = preload("res://scripts/enemy.gd")
 const NPC = preload("res://scripts/npc.gd")
 const Settlement = preload("res://scripts/settlement.gd")
 const Towns = preload("res://scripts/towns.gd")
+const Adventurers = preload("res://scripts/adventurers.gd")
 const FloatText = preload("res://scripts/float_text.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Save = preload("res://scripts/save.gd")
@@ -58,6 +59,7 @@ var use_save := true
 var view3d
 var settlement   # Dorf: Häuser, Familien, Felder, Bauliste (settlement.gd)
 var towns        # andere Orte in der Welt (towns.gd)
+var adventurers  # Abenteurer in der ganzen Welt (adventurers.gd)
 var inv
 var creation
 var pfade
@@ -105,6 +107,9 @@ func _ready() -> void:
 	towns = Towns.new()
 	add_child(towns)
 	towns.setup(self)
+	adventurers = Adventurers.new()
+	add_child(adventurers)
+	adventurers.setup(self)
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -1285,6 +1290,37 @@ func _run_autotest() -> void:
 	_check(towns.near == -1 and towns.folk.is_empty(), "Ort wird beim Weggehen wieder abgebaut")
 	for i in 8:
 		_local_spawn(true)
+	print("=== Abenteurer ===")
+	_check(adventurers.list.size() == Adventurers.COUNT and adventurers.alive_count() >= Adventurers.COUNT - 8, "%d Abenteurer in der Welt" % adventurers.alive_count())
+	var ec_a: Dictionary = adventurers.list[0]
+	var ec_lv: int = int(ec_a["level"])
+	for i in 40:
+		adventurers.gain_xp(ec_a, 0.0)
+		adventurers._far_fight(ec_a)
+		if not ec_a["alive"]:
+			break
+		ec_a["hp"] = 1.0
+	_check(not ec_a["alive"] or int(ec_a["level"]) > ec_lv or int(ec_a["kills"]) > 0, "Abenteurer kämpft aus der Ferne und wird stärker")
+	var ec_b: Dictionary = adventurers.list[1]
+	ec_b["alive"] = true
+	ec_b["gold"] = 500
+	ec_b["town"] = -1
+	var ec_vg: int = village["gold"]
+	var ec_inn: bool = stl.count_buildings("gasthaus") > 0
+	if not ec_inn:
+		var ec_r: Rect2 = stl.find_plot(Vector2(200, 120))
+		stl.houses.append({"rect": ec_r, "built": true, "progress": 1.0, "kind": "gasthaus"})
+	adventurers._visit(ec_b)
+	_check(village["gold"] > ec_vg and int(ec_b["gold"]) < 500, "Abenteurer gibt Gold in Morgenrot aus (+%d)" % (village["gold"] - ec_vg))
+	ec_b["pos"] = player.position + Vector2(200, 0)
+	ec_b["goal"] = ec_b["pos"]
+	adventurers.tick_t = 1.0
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	_check(adventurers.shown.has(ec_b["id"]) and get_tree().get_nodes_in_group("adventurers").size() > 0, "Abenteurer in der Nähe ist eine echte Figur")
+	var ec_ad: Dictionary = adventurers.to_dict()
+	adventurers.from_dict(ec_ad)
+	_check(adventurers.list.size() == Adventurers.COUNT and adventurers.list[1]["pos"] is Vector2, "Abenteurer werden gespeichert")
 	var ec_td: Dictionary = towns.to_dict()
 	ec_t["pop"] = 1
 	towns.from_dict(ec_td)
@@ -1499,6 +1535,30 @@ func _run_town_shots() -> void:
 			for f in 30:
 				await get_tree().process_frame
 			await _shot("ort_0_nacht")
+	# Abenteurer im Kampf
+	var fp: Vector2 = world.land_point(world.camp_pos, 2200.0, 2600.0, 40)
+	player.position = fp
+	world.load_all_now(fp)
+	view3d.time_of_day = 0.45
+	for i in 4:
+		_local_spawn(true)
+	for i in 3:
+		var ad: Dictionary = adventurers.list[i]
+		ad["alive"] = true
+		ad["pos"] = fp + Vector2(-120 + i * 120, -60)
+		ad["goal"] = ad["pos"]
+		ad["mode"] = "jagd"
+		ad["gold"] = 0
+		ad["hp"] = 1.0
+	_spawn_group_at(fp, 150.0, 260.0)
+	_spawn_group_at(fp, 150.0, 260.0)
+	adventurers.tick_t = 1.0
+	for f in 100:
+		await get_tree().process_frame
+	await _shot("abenteurer")
+	for f in 40:
+		await get_tree().process_frame
+	await _shot("abenteurer2")
 	get_tree().quit()
 
 
@@ -1527,6 +1587,12 @@ func _run_economy_sim() -> void:
 			print("TAG %d  %s  Bewohner %d  Lager %s" % [settlement.day, settlement.tier_name(), settlement.villagers().size(), str(village)])
 			print("   Berufe %s  Werkstätten %s  Bau: %s" % [str(roles), str(bs), settlement.project_name()])
 			print("   Betten frei %d  Bauplatz %s" % [settlement.free_beds(), str(settlement.find_plot(Vector2(150, 110)))])
+			var am := {}
+			var lv := 0
+			for ad in adventurers.list:
+				am[ad["mode"]] = int(am.get(ad["mode"], 0)) + 1
+				lv += int(ad["level"])
+			print("   Abenteurer %d lebend, Modi %s, Stufen-Summe %d, Besuche %d" % [adventurers.alive_count(), str(am), lv, adventurers.visits])
 	if DisplayServer.get_name() != "headless":
 		Engine.time_scale = 1.0
 		view3d.time_of_day = 0.5

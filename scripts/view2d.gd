@@ -844,6 +844,10 @@ func _workshop_deco(kind: String, base: Vector2, w: float) -> Node2D:
 			spr(OBJ + "fass", right, 1.0, root)
 			spr(OBJ + "fass", right + Vector2(24, 6), 1.0, root)
 			spr(OBJ + "laterne", base + Vector2(-w * 0.5 - 12.0, 2), 1.0, root)
+		"training":
+			for k in 3:
+				spr(OBJ + "zaunpfahl", right + Vector2(k * 22, 4), 1.0, root)
+			spr(OBJ + "heu", right + Vector2(30, -14), 1.0, root)
 		"laden":
 			spr(OBJ + "kiste", right, 1.0, root)
 			spr(OBJ + "kiste", right + Vector2(26, 4), 1.0, root)
@@ -1275,6 +1279,11 @@ func _lpc_spec(n) -> Array:
 		return []
 	if n == main.player:
 		return [str(n.race), n.look, LpcLook.equip_opts(n.equipment), float(RACE_SIZE.get(str(n.race), 1.0))]
+	if n.is_in_group("adventurers"):
+		var ao := {"sword": n.weapon_metal()}
+		if n.level >= 6:
+			ao["helm"] = "norman" if n.level >= 12 else "kettenhaube"
+		return [str(n.race), n.look, ao, float(RACE_SIZE.get(str(n.race), 1.0))]
 	if _folk(n):
 		if n.look.is_empty():
 			return []
@@ -1294,6 +1303,7 @@ func _sync_bodies() -> void:
 	var list: Array = [main.player]
 	list.append_array(get_tree().get_nodes_in_group("npcs"))
 	list.append_array(get_tree().get_nodes_in_group("townsfolk"))
+	list.append_array(get_tree().get_nodes_in_group("adventurers"))
 	list.append_array(get_tree().get_nodes_in_group("enemies"))
 	var vr: Rect2 = Rect2(cam.position - Vector2(1300, 800), Vector2(2600, 1600))
 	for n in list:
@@ -1364,7 +1374,7 @@ func _set_weapon(b: Dictionary, metal: String, sc: float) -> void:
 
 
 func _folk(n) -> bool:
-	return n.is_in_group("npcs") or n.is_in_group("townsfolk")
+	return n.is_in_group("npcs") or n.is_in_group("townsfolk") or n.is_in_group("adventurers")
 
 
 # ---------- Fremde Orte (towns.gd) ----------

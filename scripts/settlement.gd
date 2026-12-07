@@ -580,7 +580,7 @@ func project_target() -> Dictionary:
 	if project.is_empty():
 		return {}
 	match project["kind"]:
-		"haus", "schmiede", "gerberei", "gasthaus", "laden":
+		"haus", "schmiede", "gerberei", "gasthaus", "laden", "training":
 			return houses[project["idx"]]
 		"feld":
 			return fields[project["idx"]]
@@ -631,7 +631,7 @@ func build_step(worker) -> String:
 
 func _finish(kind: String, idx: int) -> void:
 	match kind:
-		"schmiede", "gerberei", "gasthaus", "laden":
+		"schmiede", "gerberei", "gasthaus", "laden", "training":
 			houses[idx]["built"] = true
 			main.world.add_house(houses[idx]["rect"])
 			main.log_msg("%s ist fertig! Jetzt kann jemand dort arbeiten." % Data.BUILD_NAMES[kind], Color(0.9, 0.85, 0.5))
@@ -683,7 +683,7 @@ func _plan() -> void:
 			main.log_msg("Das Dorf legt ein neues Feld an.", Color(0.8, 0.85, 0.95))
 			return
 	# Werkstätten, sobald das Dorf groß genug ist
-	for wk in [["schmiede", 6], ["gerberei", 8], ["laden", 9], ["gasthaus", 11]]:
+	for wk in [["schmiede", 6], ["gerberei", 8], ["laden", 9], ["gasthaus", 11], ["training", 13]]:
 		if pop >= int(wk[1]) and count_buildings(str(wk[0]), true) == 0:
 			var rw := find_plot(Vector2(200, 120))
 			if rw.size.x > 0:

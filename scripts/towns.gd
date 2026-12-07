@@ -130,7 +130,7 @@ func _update_tier(t: Dictionary, quiet: bool) -> void:
 		if not quiet and bool(t["seen"]):
 			main.log_msg("%s ist zu einem %s gewachsen." % [t["name"], Data.TIERS[int(t["tier"])][0]], Color(0.85, 0.85, 0.7))
 	# Werkstätten, die zur Größe passen
-	for wk in [["schmiede", 6], ["gerberei", 8], ["laden", 9], ["gasthaus", 11]]:
+	for wk in [["schmiede", 6], ["gerberei", 8], ["laden", 9], ["gasthaus", 11], ["training", 14]]:
 		if int(t["pop"]) >= int(wk[1]) and not (t["build"] as Array).has(wk[0]):
 			(t["build"] as Array).append(wk[0])
 

@@ -84,6 +84,8 @@ const ROLES := {
 		"hp": 70.0, "hp_per_level": 8.0, "speed": 82.0, "resource": "gold", "goods": "Gold", "workshop": "gasthaus"},
 	"haendler": {"name": "Händler", "name_w": "Händlerin", "prof": "Handel", "sprite": ["gatherer", 2, 1.0], "cape": 5,
 		"hp": 70.0, "hp_per_level": 8.0, "speed": 85.0, "resource": "gold", "goods": "Gold", "workshop": "laden"},
+	"abenteurer": {"name": "Abenteurer", "name_w": "Abenteurerin", "prof": "Abenteuer", "sprite": ["hunter", 2, 1.0], "cape": 3,
+		"hp": 120.0, "hp_per_level": 16.0, "speed": 115.0, "resource": "", "goods": ""},
 	"kind": {"name": "Junge", "name_w": "Mädchen", "prof": "Spielen", "sprite": ["gatherer", 2, 1.0], "cape": 5,
 		"hp": 30.0, "hp_per_level": 3.0, "speed": 70.0, "resource": "", "goods": ""},
 }
@@ -107,9 +109,9 @@ const ADULT_AGE := 14.0          # ab diesem Alter arbeiten Kinder mit
 const HOUSE_BEDS := 4
 const BUILD_COST := {"haus": {"holz": 24}, "feld": {"holz": 6}, "mauer": {"holz": 3},
 	"schmiede": {"holz": 20, "stein": 16}, "gerberei": {"holz": 18, "stein": 6}, "gasthaus": {"holz": 30, "stein": 20},
-	"laden": {"holz": 24, "stein": 10}}
+	"laden": {"holz": 24, "stein": 10}, "training": {"holz": 26, "stein": 12}}
 const BUILD_NAMES := {"haus": "Wohnhaus", "feld": "Feld", "mauer": "Palisade", "schmiede": "Schmiede", "gerberei": "Gerberei",
-	"gasthaus": "Gasthaus", "laden": "Laden"}
+	"gasthaus": "Gasthaus", "laden": "Laden", "training": "Trainingsplatz"}
 
 # ---------- Wirtschaft ----------
 # Rohstoffe und Waren im Dorf-Lager: id -> [Name, Wert in Gold, Farbe]
