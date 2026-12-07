@@ -55,8 +55,64 @@ static func to3(p: Vector2, h: float = 0.0) -> Vector3:
 	return Vector3(p.x * S, h, p.y * S)
 
 
+# PixelLab-Grafiken ersetzen meine selbst gemalten, sobald sie im Ordner liegen:
+# altes Bild -> [neue Datei in assets/pixellab/welt/, Zielhöhe in alten Pixeln]
+const PL_MAP := {
+	"pine0": ["tanne", 70], "pine1": ["tanne", 66], "pine2": ["tanne", 74],
+	"oak0": ["eiche", 66], "oak1": ["eiche", 62], "deadtree": ["toter_baum", 60],
+	"jungletree": ["dschungelbaum", 80], "snowpine0": ["schneetanne", 70], "snowpine1": ["schneetanne", 66],
+	"snowpine2": ["schneetanne", 74], "cactus": ["kaktus", 40], "rock": ["fels", 14],
+	"bush0": ["busch", 16], "bush1": ["busch", 16], "bush2": ["busch", 16], "reed": ["schilf", 20],
+	"chest": ["truhe", 20], "chest_open": ["truhe_offen", 20], "tent": ["zelt", 34],
+	"shrine": ["shrine_pl", 44], "waystone": ["wegstein", 46], "waystone_on": ["wegstein", 46],
+	"campfire": ["lagerfeuer", 18],
+}
+const PL_TEX := {"t_plank": "fachwerk", "t_roof": "dachziegel"}
+const PL_GROUND := {"t_grass": "gras", "t_dirt": "erde", "t_cliff": "fels", "t_water": "wasser", "t_sand": "sand", "t_snow": "schnee"}
+var pl_info := {}   # altes Bild -> {"foot": , "used_h": , "h": }
+
+
+func _pl_path(n: String) -> String:
+	var file := ""
+	if PL_MAP.has(n):
+		file = "welt/%s.png" % (PL_MAP[n][0] if PL_MAP[n][0] != "shrine_pl" else "schrein")
+	elif PL_TEX.has(n):
+		file = "welt/%s.png" % PL_TEX[n]
+	elif PL_GROUND.has(n):
+		file = "boden/%s.png" % PL_GROUND[n]
+	else:
+		return ""
+	var path := "res://assets/pixellab/" + file
+	return path if FileAccess.file_exists(ProjectSettings.globalize_path(path)) or ResourceLoader.exists(path) else ""
+
+
+func _load_img_tex(path: String) -> Texture2D:
+	var abs_path := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(abs_path):
+		var im := Image.load_from_file(abs_path)
+		if im != null:
+			return ImageTexture.create_from_image(im)
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+
+func has_pl(n: String) -> bool:
+	return _pl_path(n) != ""
+
+
 func tex(n: String) -> Texture2D:
 	if not tex_cache.has(n):
+		var plp := _pl_path(n)
+		if plp != "":
+			var ptx := _load_img_tex(plp)
+			if ptx != null:
+				tex_cache[n] = ptx
+				if PL_MAP.has(n):
+					var im: Image = ptx.get_image()
+					var used := im.get_used_rect()
+					pl_info[n] = {"foot": used.end.y, "used_h": maxi(1, used.size.y), "h": im.get_height()}
+				return ptx
 		var path := "res://assets/%s.png" % n
 		var tx: Texture2D = null
 		if ResourceLoader.exists(path):
@@ -168,6 +224,9 @@ uniform sampler2D t_grass : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_dirt : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_cliff : source_color, filter_nearest, repeat_enable;
 uniform sampler2D t_water : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_sand : source_color, filter_nearest, repeat_enable;
+uniform sampler2D t_snow : source_color, filter_nearest, repeat_enable;
+uniform float pl_ground = 0.0;
 uniform sampler2D cloud_noise : filter_linear, repeat_enable;
 uniform vec2 camp;
 uniform float cloud_amt = 0.35;
@@ -179,6 +238,13 @@ void vertex() {
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lum(vec3 c) { return dot(c, vec3(0.333)); }
+vec3 mat_ref(int id) {
+	if (id == 1) return vec3(0.78, 0.7, 0.45);
+	if (id == 2) return vec3(0.46, 0.42, 0.39);
+	if (id == 3) return vec3(0.92, 0.94, 0.96);
+	if (id == 4) return vec3(0.15, 0.3, 0.5);
+	return vec3(0.33, 0.55, 0.26);
+}
 vec3 mat_tex(int id, vec2 uv) {
 	if (id == 1) return texture(t_dirt, uv).rgb;
 	if (id == 2) return mix(texture(t_dirt, uv * 0.7).rgb, texture(t_cliff, uv * 0.25).rgb, 0.25);
@@ -196,6 +262,17 @@ void fragment() {
 	int id = int(texture(biome_id, tuv + jit).r * 255.0 + 0.5);
 	vec3 t = mat_tex(id, uv);
 	vec3 c = base * (0.45 + 0.9 * lum(t) / 0.45);
+	if (pl_ground > 0.5) {
+		// PixelLab-Kacheln: eigene Farben behalten, nur leicht zur Landschaft hin tönen
+		vec2 puv = wp.xz;
+		vec3 pt = texture(t_grass, puv).rgb;
+		if (id == 1) pt = (base.r > base.g * 1.05) ? texture(t_sand, puv).rgb : texture(t_dirt, puv).rgb;
+		if (id == 2) pt = texture(t_cliff, puv).rgb;
+		if (id == 3) pt = texture(t_snow, puv).rgb;
+		if (id == 4) pt = texture(t_water, puv + vec2(TIME * 0.05, TIME * 0.02)).rgb;
+		vec3 tint = clamp(base / max(vec3(0.05), mat_ref(id)), vec3(0.55), vec3(1.5));
+		c = pt * mix(vec3(1.0), tint, 0.55);
+	}
 	vec3 em = vec3(0.0);
 	if (id == 4) {
 		float w = sin(px.x * 0.05 + TIME * 1.3) * sin(px.y * 0.07 - TIME * 0.9);
@@ -314,6 +391,11 @@ func _on_chunk_loaded(k: Vector2i, data: Dictionary) -> void:
 	mat.set_shader_parameter("t_dirt", tex("t_dirt"))
 	mat.set_shader_parameter("t_cliff", tex("t_cliff"))
 	mat.set_shader_parameter("t_water", tex("t_water"))
+	if has_pl("t_sand"):
+		mat.set_shader_parameter("t_sand", tex("t_sand"))
+	if has_pl("t_snow"):
+		mat.set_shader_parameter("t_snow", tex("t_snow"))
+	mat.set_shader_parameter("pl_ground", 1.0 if has_pl("t_grass") else 0.0)
 	mat.set_shader_parameter("camp", main.world.camp_pos)
 	mat.set_shader_parameter("cloud_noise", _cloud_tex())
 	ground_mats.append(mat)
@@ -474,6 +556,10 @@ func spr(n: String, pos: Vector3, frames: int = 1, scale: float = 1.0, shadow: b
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if tx != null:
 		s.offset = Vector2(0, tx.get_height() / 2.0)
+		if pl_info.has(n):
+			var pi: Dictionary = pl_info[n]
+			s.offset = Vector2(0, float(pi["h"]) / 2.0 - (float(pi["h"]) - float(pi["foot"])))
+			s.pixel_size *= float(PL_MAP[n][1]) / float(pi["used_h"])
 	s.position = pos
 	if parent != null:
 		parent.add_child(s)
@@ -487,6 +573,8 @@ func glow_spr(base: Sprite3D, n: String, energy: float = 6.0) -> Sprite3D:
 	var gt := tex(n)
 	if gt == null:
 		return null
+	if base.texture != null and base.texture.get_size() != gt.get_size():
+		return null   # Grundbild wurde durch PixelLab ersetzt: alte Leucht-Ebene passt nicht mehr
 	var g := Sprite3D.new()
 	g.texture = gt
 	g.hframes = base.hframes
@@ -518,6 +606,8 @@ func _tex_mat(n: String, tint: Color = Color.WHITE) -> StandardMaterial3D:
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.roughness = 0.95
+	if PL_TEX.has(n) and has_pl(n):
+		m.uv1_scale = Vector3(0.5, 0.5, 0.5)   # PixelLab-Fläche: 64 px auf 2 m
 	return m
 
 
