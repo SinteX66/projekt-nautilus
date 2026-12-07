@@ -6,6 +6,7 @@ extends RefCounted
 
 const Data = preload("res://scripts/data.gd")
 const Projectile = preload("res://scripts/projectile.gd")
+const Vfx = preload("res://scripts/vfx.gd")
 
 var p            # der Held
 var cd := {}     # Fähigkeit -> verbleibende Abklingzeit
@@ -15,6 +16,7 @@ var poison_t := 0.0    # Giftklinge aktiv
 var next_crit_t := 0.0 # Schattenschritt: nächster Treffer kritisch
 var spin_t := 0.0      # Wirbelwind läuft
 var spin_tick := 0.0
+var cur_id := ""     # Fähigkeit, die gerade ausgelöst wird (für die Effekt-Farbe)
 var flash := {}        # Fähigkeit -> kurzer Lichtblitz in der Leiste
 var rage_t := 0.0      # Blutrausch
 var leech_t := 0.0     # Unbändig
@@ -109,9 +111,12 @@ func use(slot: int) -> String:
 		return "Zu wenig Ausdauer."
 	if p.downed or p.stagger_t > 0.0:
 		return "Gerade nicht möglich."
+	cur_id = id
 	var ok := call("_do_" + id) as bool
 	if not ok:
 		return ""
+	if p.main.view3d != null:
+		p.main.view3d.vfx.cast(id, p)
 	p.st -= float(a["cost"])
 	p.st_delay = 0.6
 	cd[id] = float(a["cd"])
@@ -212,9 +217,9 @@ func _aim() -> Vector2:
 	return p.facing
 
 
-func _fx(kind: String, a: Vector2, b: Vector2, r: float) -> void:
+func _fx(kind: String, a: Vector2, b: Vector2, r: float, id: String = "") -> void:
 	if p.main.view3d != null:
-		p.main.view3d.ability_fx(kind, a, b, r)
+		p.main.view3d.ability_fx(kind, a, b, r, Vfx.col_of(id if id != "" else cur_id))
 
 
 # ---------- Waffen ----------
@@ -411,7 +416,7 @@ func _tick_paths(delta: float) -> void:
 			if is_instance_valid(e) and e.hp > 0.0:
 				var d := _dmg(Data.PATH_ABILITIES["todesmarke"]["mult"]) + float(m[2]) * 0.6
 				e.take_damage(d, p, true)
-				_fx("puff", e.position, e.position, 30.0)
+				_fx("puff", e.position, e.position, 30.0, "todesmarke")
 			marks.remove_at(i)
 	for i in range(runes.size() - 1, -1, -1):
 		var r: Array = runes[i]
@@ -423,7 +428,7 @@ func _tick_paths(delta: float) -> void:
 				break
 		if trig:
 			_hit_circle(r[0], 80.0, Data.PATH_ABILITIES["runenfalle"]["mult"], 0.5)
-			_fx("circle", r[0], r[0], 80.0)
+			_fx("circle", r[0], r[0], 80.0, "runenfalle")
 			runes.remove_at(i)
 		elif float(r[1]) <= 0.0:
 			runes.remove_at(i)
@@ -432,7 +437,7 @@ func _tick_paths(delta: float) -> void:
 		st[1] = float(st[1]) - delta
 		if float(st[1]) <= 0.0:
 			_hit_circle(st[0], 60.0, Data.PATH_ABILITIES["runensturm"]["mult"], 0.0)
-			_fx("circle", st[0], st[0], 60.0)
+			_fx("circle", st[0], st[0], 60.0, "runensturm")
 			storm.remove_at(i)
 
 

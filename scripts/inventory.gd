@@ -1,5 +1,6 @@
 # Inventar und Ausrüstung (I / Controller Y).
-# Links die 4 Ausrüstungsplätze, rechts 30 Taschenplätze, unten die Beschreibung mit Vergleich.
+# Links eine Schnellwahl-Leiste, dann der Held mit seiner Ausrüstung rundherum,
+# die Reisetasche (30 Plätze) mit Gürtel darunter und rechts die Gegenstands-Karte mit Vergleich.
 # Steuerung: Pfeile/WASD/Stick wählen · E/Enter/A anlegen, ablegen, trinken · X/Entf wegwerfen · I/Esc/B schließen
 # Maus: Linksklick wählen, Doppelklick oder Rechtsklick benutzen.
 extends Control
@@ -10,7 +11,7 @@ const BG := Color(0.05, 0.055, 0.08, 0.94)
 const TXT := Color(0.93, 0.91, 0.86)
 const DIM := Color(0.62, 0.6, 0.56)
 const COLS := 6
-const CELL := 62.0
+const CELL := 54.0
 const NSLOT := 4   # Ausrüstungsplätze vor dem Raster
 
 var main
@@ -102,18 +103,24 @@ func drop(i: int) -> void:
 	_say("%s weggeworfen." % p.item_name(it))
 
 
+# Ausrüstung um die Figur: 0 Waffe (oben links), 1 Kopf (links), 2 Rüstung (links), 3 Schmuck (rechts)
 func _move(dx: int, dy: int) -> void:
 	if sel < NSLOT:
 		if dy != 0:
 			sel = clampi(sel + dy, 0, NSLOT - 1)
 		elif dx > 0:
-			sel = NSLOT + mini(sel, 4) * COLS
+			if sel == 3:
+				sel = NSLOT + mini(2, Data.INVENTORY_SIZE / COLS - 1) * COLS
+			else:
+				sel = 3
+		elif dx < 0 and sel == 3:
+			sel = 2
 		return
 	var k := sel - NSLOT
 	var col := k % COLS
 	var row := k / COLS
 	if dx < 0 and col == 0:
-		sel = clampi(row, 0, NSLOT - 1)
+		sel = 3
 		return
 	col = clampi(col + dx, 0, COLS - 1)
 	row = clampi(row + dy, 0, Data.INVENTORY_SIZE / COLS - 1)
@@ -131,8 +138,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	if ev is InputEventMouseMotion:
+		hover_tab = -1
+		for i in tab_rects.size():
+			if (tab_rects[i] as Rect2).has_point(ev.position):
+				hover_tab = i
 		return
 	if ev is InputEventMouseButton and ev.pressed:
+		for i in tab_rects.size():
+			if (tab_rects[i] as Rect2).has_point(ev.position):
+				_tab_click(i)
+				return
 		for i in rects.size():
 			if (rects[i] as Rect2).has_point(ev.position):
 				var now := Time.get_ticks_msec()
@@ -188,77 +203,267 @@ func _cell(r: Rect2, it, selected: bool, empty_label: String = "") -> void:
 		draw_rect(r.grow(2), GOLD, false, 3.0)
 
 
+# Fenster mit Titelleiste (dunkler Schiefer, feiner Goldrand)
+func _window(r: Rect2, title: String, right: String = "") -> void:
+	draw_rect(Rect2(r.position + Vector2(4, 6), r.size), Color(0, 0, 0, 0.35))
+	draw_rect(r, BG)
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 26)), Color(0.12, 0.13, 0.17, 0.98))
+	draw_line(r.position + Vector2(0, 26), r.position + Vector2(r.size.x, 26), Color(GOLD, 0.45), 1.0)
+	_frame(r)
+	# kleine Raute als Zierde vor dem Titel
+	var d := r.position + Vector2(14, 13)
+	draw_colored_polygon(PackedVector2Array([d + Vector2(0, -5), d + Vector2(5, 0), d + Vector2(0, 5), d + Vector2(-5, 0)]), GOLD)
+	_t(r.position + Vector2(26, 18), title, 13, GOLD)
+	if right != "":
+		_t(r.position + Vector2(0, 18), right, 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 10)
+
+
+# Doppelter Goldrahmen mit verzierten Ecken
+func _frame(r: Rect2) -> void:
+	draw_rect(r, Color(GOLD, 0.75), false, 2.0)
+	draw_rect(r.grow(-4), Color(GOLD, 0.22), false, 1.0)
+	for c in [r.position, Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), r.end]:
+		var sx: float = 1.0 if c.x == r.position.x else -1.0
+		var sy: float = 1.0 if c.y == r.position.y else -1.0
+		draw_colored_polygon(PackedVector2Array([c, c + Vector2(14 * sx, 0), c + Vector2(0, 14 * sy)]), GOLD)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(4 * sx, 4 * sy), c + Vector2(10 * sx, 4 * sy), c + Vector2(4 * sx, 10 * sy)]), Color(0.35, 0.25, 0.1))
+		draw_circle(c + Vector2(17 * sx, 2 * sy), 1.8, GOLD)
+		draw_circle(c + Vector2(2 * sx, 17 * sy), 1.8, GOLD)
+
+
+# Reiter oben: Schnellwahl zu den anderen Fenstern
+const TABS := [["status", "Charakter", "C"], ["pfade", "Pfade", "P"], ["inv", "Inventar", "I"], ["karte", "Karte", "M"], ["menu", "System", "Esc"]]
+var tab_rects := []
+var hover_tab := -1
+
+
+func _tab_icon(kind: String, c: Vector2, col: Color) -> void:
+	match kind:
+		"inv":
+			draw_rect(Rect2(c + Vector2(-9, -5), Vector2(18, 14)), col, false, 2.0)
+			draw_arc(c + Vector2(0, -5), 5.0, PI, TAU, 10, col, 2.0)
+			draw_line(c + Vector2(-9, 1), c + Vector2(9, 1), col, 1.5)
+		"status":
+			draw_circle(c + Vector2(0, -6), 4.5, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-8, 10), c + Vector2(-5, 0), c + Vector2(5, 0), c + Vector2(8, 10)]), col)
+		"pfade":
+			draw_line(c + Vector2(-9, 9), c + Vector2(9, -9), col, 2.5)
+			draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), col, 2.5)
+			draw_line(c + Vector2(-9, 3), c + Vector2(-3, 9), col, 2.0)
+			draw_line(c + Vector2(9, 3), c + Vector2(3, 9), col, 2.0)
+		"karte":
+			var pts := PackedVector2Array([c + Vector2(-10, -7), c + Vector2(-3, -9), c + Vector2(3, -7), c + Vector2(10, -9), c + Vector2(10, 7), c + Vector2(3, 9), c + Vector2(-3, 7), c + Vector2(-10, 9), c + Vector2(-10, -7)])
+			draw_polyline(pts, col, 1.5)
+			draw_line(c + Vector2(-3, -9), c + Vector2(-3, 7), col, 1.0)
+			draw_line(c + Vector2(3, -7), c + Vector2(3, 9), col, 1.0)
+		"menu":
+			for i in 3:
+				draw_line(c + Vector2(-8, -6 + i * 6), c + Vector2(8, -6 + i * 6), col, 2.0)
+
+
+func _tab_click(i: int) -> void:
+	var kind: String = TABS[i][0]
+	if kind == "inv":
+		return
+	close_inv()
+	match kind:
+		"status":
+			main.hud.status_open = true
+			get_tree().paused = true
+		"pfade":
+			main.pfade.open_paths()
+		"karte":
+			main.hud._open_map()
+		"menu":
+			var m = get_tree().get_first_node_in_group("pause_menu")
+			if m != null:
+				m.open_menu()
+
+
+func _bar(r: Rect2, frac: float, col: Color, label: String) -> void:
+	draw_rect(r, Color(0.02, 0.02, 0.03, 0.9))
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(frac, 0.0, 1.0), r.size.y)), col)
+	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(frac, 0.0, 1.0), 2)), Color(1, 1, 1, 0.25))
+	draw_rect(r, Color(GOLD, 0.35), false, 1.0)
+	_t(r.position + Vector2(0, r.size.y - 3), label, 11, TXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+
+# Die Heldenfigur groß in der Mitte, auf einem leuchtenden Sockel, leicht atmend
+func _draw_hero(c: Vector2) -> void:
+	var p = main.player
+	var tx: Texture2D = p.look_texture()
+	if tx == null:
+		return
+	var frames: int = int(Data.PLAYER["sprite"][1])
+	var fw: float = tx.get_width() / float(frames)
+	var fh: float = tx.get_height()
+	var sc: float = floorf(170.0 / fh)
+	var tt: float = Time.get_ticks_msec() / 1000.0
+	var w: float = sin(tt * 3.4)
+	# Sockel: Lichtkreis und Runenring
+	for i in 6:
+		var k := float(i) / 6.0
+		draw_circle(c + Vector2(0, 2), 70.0 * (1.0 - k * 0.8), Color(GOLD, 0.03 + k * 0.03))
+	draw_arc(c + Vector2(0, 2), 74.0, 0, TAU, 48, Color(GOLD, 0.35), 1.5)
+	draw_arc(c + Vector2(0, 2), 64.0, tt * 0.4, tt * 0.4 + TAU * 0.8, 40, Color(GOLD, 0.2), 1.0)
+	# Schatten unter den Füßen
+	draw_set_transform(c, 0.0, Vector2(1.0, 0.3))
+	draw_circle(Vector2.ZERO, 34.0 - w * 2.0, Color(0, 0, 0, 0.45))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var h: float = fh * sc * (1.0 + w * 0.03)
+	var wd: float = fw * sc * (1.0 - w * 0.02)
+	var dst := Rect2(c + Vector2(-wd / 2.0, -h), Vector2(wd, h))
+	draw_texture_rect_region(tx, dst, Rect2(0, 0, fw, fh))
+
+
 func _draw() -> void:
 	rects.clear()
+	tab_rects.clear()
 	if not open or main == null:
 		return
 	var p = main.player
 	var vs := get_viewport_rect().size
-	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.55))
-	var r := Rect2(vs.x / 2 - 540, vs.y / 2 - 310, 1080, 620)
-	draw_rect(r, BG)
-	draw_rect(r, Color(GOLD, 0.7), false, 1.5)
-	var x0 := r.position.x
-	var y0 := r.position.y
-	_t(Vector2(x0, y0 + 38), "I N V E N T A R", 22, GOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	draw_line(Vector2(x0 + 40, y0 + 54), Vector2(r.end.x - 40, y0 + 54), Color(GOLD, 0.35), 1.0)
-	# Ausrüstung
-	var ex := x0 + 44.0
-	var ey := y0 + 80.0
-	_t(Vector2(ex, ey), "AUSRÜSTUNG", 13, GOLD)
-	ey += 14.0
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.72))
+	var gap := 10.0
+	var hero_w := 360.0
+	var bag_w := COLS * (CELL + 6) - 6 + 24.0
+	var det_w := 300.0
+	var total := hero_w + bag_w + det_w + gap * 2
+	var x0: float = floorf((vs.x - total) / 2.0)
+	var h := 560.0
+	var top: float = floorf((vs.y - h - 70.0) / 2.0)
+	var y0: float = top + 46.0
+	# --- Reiter oben, wie Buchrücken ---
+	var tw := 128.0
+	var tx0: float = floorf(vs.x / 2.0 - (tw + 6.0) * TABS.size() / 2.0)
+	for i in TABS.size():
+		var br := Rect2(tx0 + i * (tw + 6.0), top, tw, 34)
+		tab_rects.append(br)
+		var active: bool = TABS[i][0] == "inv"
+		var hov: bool = i == hover_tab
+		draw_rect(br, Color(0.2, 0.14, 0.06, 0.97) if active else (Color(0.13, 0.13, 0.17, 0.97) if hov else Color(0.08, 0.085, 0.11, 0.95)))
+		draw_rect(br, Color(GOLD, 0.95 if active else 0.45), false, 2.0 if active else 1.0)
+		if active:
+			var m := Vector2(br.get_center().x, br.end.y)
+			draw_colored_polygon(PackedVector2Array([m + Vector2(-6, 0), m + Vector2(6, 0), m + Vector2(0, 6)]), GOLD)
+		_tab_icon(TABS[i][0], br.position + Vector2(20, 17), GOLD if active else DIM)
+		_t(br.position + Vector2(36, 22), TABS[i][1], 14, Color(1, 0.88, 0.55) if active else TXT)
+		_t(br.position + Vector2(0, 22), TABS[i][2], 10, Color(DIM, 0.7), HORIZONTAL_ALIGNMENT_RIGHT, tw - 6)
+	# Gold rechts oben
+	var gr := Rect2(x0 + total - 130, top + 2, 130, 30)
+	draw_rect(gr, BG)
+	_frame(gr)
+	draw_circle(gr.position + Vector2(18, 15), 8.0, Color(1, 0.78, 0.25))
+	draw_circle(gr.position + Vector2(18, 15), 5.0, Color(0.8, 0.55, 0.15))
+	_t(gr.position + Vector2(0, 21), "%d" % p.gold, 15, Color(1, 0.88, 0.5), HORIZONTAL_ALIGNMENT_RIGHT, gr.size.x - 12)
+	# --- Held mit Ausrüstung ---
+	var hx := x0
+	var hr2 := Rect2(hx, y0, hero_w, h)
+	_window(hr2, "HELD", p.title())
+	_t(Vector2(hx, y0 + 50), p.display_name, 16, TXT, HORIZONTAL_ALIGNMENT_CENTER, hero_w)
+	_t(Vector2(hx, y0 + 68), "Stufe %d" % p.level, 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, hero_w)
+	var center := Vector2(hx + hero_w / 2.0, y0 + 352)
+	_draw_hero(center)
+	# Plätze: Waffe oben links groß, Kopf/Rüstung links, Schmuck rechts; graue Plätze kommen später
+	var big := CELL + 14.0
+	var pos_slots := [
+		Rect2(hx + 22, y0 + 46, big, big),                   # Waffe
+		Rect2(hx + 22, y0 + 46 + big + 18, big, big),       # Kopf
+		Rect2(hx + 22, y0 + 46 + (big + 18) * 2, big, big), # Rüstung
+		Rect2(hx + hero_w - 22 - big, y0 + 46, big, big),   # Schmuck
+	]
 	for i in NSLOT:
 		var slot: String = Data.SLOTS[i]
-		var cr := Rect2(ex, ey + i * (CELL + 12), CELL, CELL)
+		var cr: Rect2 = pos_slots[i]
 		rects.append(cr)
-		var it = p.equipment[slot]
-		_cell(cr, it, sel == i, Data.SLOT_NAMES[slot])
-		_t(Vector2(ex + CELL + 12, cr.position.y + 22), Data.SLOT_NAMES[slot], 12, DIM)
-		if it != null:
-			_t(Vector2(ex + CELL + 12, cr.position.y + 42), p.item_name(it), 13, Data.RARITIES[int(it["rarity"])]["color"], HORIZONTAL_ALIGNMENT_LEFT, 200)
-		else:
-			_t(Vector2(ex + CELL + 12, cr.position.y + 42), "—", 13, DIM)
-	# Kurzwerte unter der Ausrüstung
-	var sy := ey + NSLOT * (CELL + 12) + 14.0
+		_cell(cr, p.equipment[slot], sel == i)
+		_t(Vector2(cr.position.x, cr.end.y + 13), Data.SLOT_NAMES[slot], 11, DIM, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
+		# feine Linie vom Platz zur Figur
+		var from := Vector2(cr.end.x + 4, cr.get_center().y) if cr.position.x < center.x else Vector2(cr.position.x - 4, cr.get_center().y)
+		var to := center + Vector2(-28 if cr.position.x < center.x else 28, -150 + i * 30)
+		draw_line(from, to, Color(GOLD, 0.15), 1.0)
+	for j in 3:
+		var later := Rect2(hx + hero_w - 22 - big, y0 + 46 + (big + 18) * (j + 1), big, big)
+		draw_rect(later, Color(0.07, 0.07, 0.09, 0.8))
+		draw_rect(later, Color(0.25, 0.24, 0.22, 0.6), false, 1.0)
+		_t(Vector2(later.position.x, later.get_center().y + 4), ["Hände", "Füße", "Nebenhand"][j], 11, Color(DIM, 0.45), HORIZONTAL_ALIGNMENT_CENTER, later.size.x)
+		_t(Vector2(later.position.x, later.end.y + 13), "bald", 10, Color(DIM, 0.4), HORIZONTAL_ALIGNMENT_CENTER, later.size.x)
+	# Balken und Kurzwerte unten
+	var by := y0 + 392.0
+	_bar(Rect2(hx + 30, by, hero_w - 60, 16), p.hp / p.max_hp, Color(0.65, 0.12, 0.12), "Leben  %d / %d" % [p.hp, p.max_hp])
+	_bar(Rect2(hx + 30, by + 22, hero_w - 60, 16), p.st / p.max_st, Color(0.75, 0.6, 0.15), "Ausdauer  %d / %d" % [p.st, p.max_st])
 	var rows := [
 		["Angriff", "%d" % p.attack_power()],
 		["Tempo", "%d %%" % round(p.weapon_speed() * 100.0)],
 		["Schutz", "%d %%" % round((1.0 - p.defense_mult()) * 100.0)],
+		["Krit", "%d %%" % round(p.crit_chance() * 100.0)],
 		["Leben", "%d" % p.max_hp],
-		["Gold", "%d" % p.gold],
+		["Stärke", "%d" % p.str_total()],
 	]
-	for row in rows:
-		_t(Vector2(ex, sy), row[0], 13, DIM)
-		_t(Vector2(ex + 110, sy), row[1], 13, TXT)
-		sy += 20.0
-	# Tasche
-	var gx := x0 + 320.0
-	var gy := y0 + 80.0
-	_t(Vector2(gx, gy), "TASCHE", 13, GOLD)
-	_t(Vector2(gx, gy), "%d / %d" % [p.inventory.size(), Data.INVENTORY_SIZE], 12, DIM, HORIZONTAL_ALIGNMENT_RIGHT, COLS * (CELL + 6) - 6)
-	gy += 14.0
+	var sy := by + 64.0
+	for i in rows.size():
+		var cx: float = hx + 34 + (i % 2) * (hero_w / 2.0 - 10)
+		var ry: float = sy + (i / 2) * 24.0
+		_t(Vector2(cx, ry), rows[i][0], 13, DIM)
+		_t(Vector2(cx, ry), rows[i][1], 13, TXT, HORIZONTAL_ALIGNMENT_RIGHT, hero_w / 2.0 - 50)
+	# --- Reisetasche ---
+	var gx := hx + hero_w + gap
+	var bag_h := 28.0 + (Data.INVENTORY_SIZE / COLS) * (CELL + 6) + 18.0
+	_window(Rect2(gx, y0, bag_w, bag_h), "REISETASCHE", "%d / %d" % [p.inventory.size(), Data.INVENTORY_SIZE])
 	for k in Data.INVENTORY_SIZE:
-		var cr := Rect2(gx + (k % COLS) * (CELL + 6), gy + (k / COLS) * (CELL + 6), CELL, CELL)
+		var cr := Rect2(gx + 12 + (k % COLS) * (CELL + 6), y0 + 38 + (k / COLS) * (CELL + 6), CELL, CELL)
 		rects.append(cr)
 		_cell(cr, p.inventory[k] if k < p.inventory.size() else null, sel == NSLOT + k)
-	# Beschreibung
-	var dx := gx + COLS * (CELL + 6) + 14.0
-	var dy := y0 + 80.0
-	_t(Vector2(dx, dy), "BESCHREIBUNG", 13, GOLD)
-	dy += 26.0
-	var it = item_at(sel)
-	var dw := r.end.x - 30.0 - dx
+	# --- Gürtel: Tränke für den schnellen Griff ---
+	var belt_y := y0 + bag_h + gap
+	var belt_h := h - bag_h - gap
+	_window(Rect2(gx, belt_y, bag_w, belt_h), "GÜRTEL", "Q = Heiltrank")
+	var potions := ["heiltrank", "grosser_heiltrank", "krafttrank", "gifttrank"]
+	for i in potions.size():
+		var cr := Rect2(gx + 12 + i * (CELL + 14), belt_y + 40, CELL, CELL)
+		var cnt: int = p.count_item(potions[i])
+		var bit: Variant = null
+		if cnt > 0:
+			bit = {"id": potions[i], "rarity": 0, "count": cnt}
+		_cell(cr, bit, false)
+		if cnt <= 0:
+			var tx := icon(potions[i])
+			if tx != null:
+				draw_texture_rect(tx, Rect2(cr.position + Vector2(9, 9), Vector2(CELL - 18, CELL - 18)), false, Color(1, 1, 1, 0.2))
+	_t(Vector2(gx + 12, belt_y + belt_h - 14), "Tränke wirken über Benutzen (E) oder Q.", 11, DIM)
+	# --- Beschreibung als Karte ---
+	var dx0 := gx + bag_w + gap
+	var dr := Rect2(dx0, y0, det_w, h)
+	var it: Variant = item_at(sel)
+	var rcol: Color = DIM
+	if it != null:
+		rcol = Data.RARITIES[int(it.get("rarity", 0))]["color"]
+	_window(dr, "GEGENSTAND")
 	if it == null:
-		_t(Vector2(dx, dy), "Leerer Platz.", 13, DIM)
+		_t(Vector2(dx0, y0 + 80), "Leerer Platz.", 13, DIM, HORIZONTAL_ALIGNMENT_CENTER, det_w)
 	else:
+		# großes Bild mit Leuchten in Seltenheitsfarbe
+		var hd := Rect2(dx0 + 8, y0 + 32, det_w - 16, 112)
+		draw_rect(hd, Color(rcol.darkened(0.55), 0.55))
+		draw_rect(Rect2(hd.position, Vector2(hd.size.x, 3)), rcol)
+		var ic := Vector2(dx0 + det_w / 2.0, y0 + 88)
+		for i in 5:
+			draw_circle(ic, 46.0 - i * 7.0, Color(rcol, 0.05 + i * 0.03))
+		var tx := icon(str(it["id"]))
+		if tx != null:
+			draw_texture_rect(tx, Rect2(ic - Vector2(36, 36), Vector2(72, 72)), false)
+		var dy := y0 + 160.0
+		draw_rect(Rect2(dx0 + 16, dy - 8, det_w - 32, 1), Color(rcol, 0.7))
+		dy += 18.0
 		for line in describe(it, sel < NSLOT):
-			var lines: int = _wrap(Vector2(dx, dy), line[0], line[2], line[1], dw)
+			var lines: int = _wrap(Vector2(dx0 + 18, dy), line[0], line[2], line[1], det_w - 36)
 			dy += (float(line[2]) + 7.0) * lines
-	# Fußzeile
-	draw_line(Vector2(x0 + 40, r.end.y - 52), Vector2(r.end.x - 40, r.end.y - 52), Color(GOLD, 0.35), 1.0)
+	# --- Fußzeile ---
+	var fy := y0 + h + 20.0
 	if msg_t > 0.0:
-		_t(Vector2(x0, r.end.y - 30), msg, 14, Color(1, 0.9, 0.6, minf(1.0, msg_t)), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	_t(Vector2(x0, r.end.y - 12), "E / Enter / A: anlegen · ablegen · trinken     X / Entf: wegwerfen     Doppelklick / Rechtsklick: benutzen     I / Esc: schließen", 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_t(Vector2(0, fy), msg, 14, Color(1, 0.9, 0.6, minf(1.0, msg_t)), HORIZONTAL_ALIGNMENT_CENTER, vs.x)
+		fy += 18.0
+	_t(Vector2(0, fy), "E / Enter / A: anlegen · ablegen · trinken     X / Entf: wegwerfen     Doppelklick / Rechtsklick: benutzen     I / Esc: schließen", 12, DIM, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
 
 
 # Text mit Zeilenumbruch, gibt die Zeilenzahl zurück
@@ -306,7 +511,7 @@ func describe(it, equipped: bool) -> Array:
 			out.append(_cmp(k[1], p.item_stat(it, k[0]), cur, k[0], k[2], k[3]))
 	if d.has("speed") and t != "weapon":
 		out.append(["Lauftempo %d" % d["speed"], Color(1, 0.6, 0.5), 13])
-	if t == "potion":
+	if t == "potion" and d.has("heal"):
 		out.append(["Heilt %d %% deines Lebens." % round(float(d.get("heal", 0.3)) * 100.0), TXT, 13])
 		out.append(["Schnell trinken: Q / rechter Stick", DIM, 12])
 	if t == "material":

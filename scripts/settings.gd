@@ -16,6 +16,7 @@ static var values := {
 	"hint": true,        # Perfekt-Block-Hinweis
 	"numbers": true,     # Schadenszahlen
 	"day": 1,            # Tageslänge (Index in Data.DAY_LENGTHS)
+	"bob": true,         # Figuren wippen im Stand
 }
 
 
@@ -36,6 +37,10 @@ static func save_file() -> void:
 
 static func get_v(k: String):
 	return values[k]
+
+
+static func get_bob() -> bool:
+	return bool(values["bob"])
 
 
 static func day_length() -> float:

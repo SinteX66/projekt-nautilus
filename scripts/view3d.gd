@@ -7,6 +7,7 @@ extends Node3D
 
 const Data = preload("res://scripts/data.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Vfx = preload("res://scripts/vfx.gd")
 const S := 1.0 / 32.0
 const PX := 1.0 / 18.0
 
@@ -19,6 +20,7 @@ var env: Environment
 var sky_mat: ProceduralSkyMaterial
 var sun: DirectionalLight3D
 var fx_mesh: ImmediateMesh
+var vfx   # leuchtende Fähigkeits-Effekte (vfx.gd)
 var fx_inst: MeshInstance3D
 var fire_light: OmniLight3D
 var fireflies: CPUParticles3D
@@ -35,6 +37,7 @@ var tall := []              # Bäume und Säulen, die durchsichtig werden, wenn 
 var time_of_day := 0.3      # 0 = Mitternacht, 0.25 = Morgen, 0.5 = Mittag, 0.75 = Abend
 var t := 0.0
 var shake := 0.0
+var frame_dt := 0.016   # Zeit seit dem letzten Bild (für Effekte)
 
 
 static func to3(p: Vector2, h: float = 0.0) -> Vector3:
@@ -80,6 +83,9 @@ func build(m) -> void:
 	fm.render_priority = 1
 	fx_inst.material_override = fm
 	add_child(fx_inst)
+	vfx = Vfx.new()
+	vfx.v = self
+	add_child(vfx)
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.near = 1.0
@@ -577,6 +583,7 @@ func _process(delta: float) -> void:
 	if main == null:
 		return
 	t += delta
+	frame_dt = 0.0 if get_tree().paused else delta
 	if not get_tree().paused:
 		time_of_day = fmod(time_of_day + delta / Settings.day_length(), 1.0)
 	if fire_light:
@@ -591,6 +598,8 @@ func _process(delta: float) -> void:
 	_sync_stones()
 	_fade_occluders()
 	_draw_fx()
+	if not get_tree().paused:
+		vfx.update(main.player, delta)
 	_place_camera(delta)
 
 
@@ -740,7 +749,24 @@ func _update_body(n, b: Dictionary) -> void:
 		if n.legendary and n.enraged:
 			col = col * Color(1.3, 0.8, 0.7)
 	s.modulate = col
-	s.scale = Vector3(1, squash, 1)
+	# Lebendig wirken: im Stand leicht atmen und wippen, beim Laufen kleine Hüpfer.
+	# Jede Figur hat ihren eigenen Takt, damit nicht alle gleichzeitig wippen.
+	var sx := 1.0
+	var lift := 0.0
+	var alive: bool = squash > 0.9 and not (("hp" in n) and float(n.hp) <= 0.0)
+	if alive and Settings.get_bob():
+		var ph: float = float(n.get_instance_id() % 997) * 0.37
+		if moved > 0.4:
+			var hop: float = absf(sin(float(b["walk"]) * PI))
+			lift = hop * 0.07
+			squash *= 1.0 + (hop - 0.5) * 0.06
+		else:
+			var w: float = sin(t * 3.4 + ph)
+			squash *= 1.0 + w * 0.045
+			sx = 1.0 - w * 0.03
+			lift = maxf(0.0, w) * 0.025
+	s.position.y += lift
+	s.scale = Vector3(sx, squash, 1)
 
 
 func _sync_shots() -> void:
@@ -891,31 +917,46 @@ func _draw_fx() -> void:
 	fx_mesh.surface_end()
 
 
-func ability_fx(kind: String, a: Vector2, b: Vector2, r: float) -> void:
-	fx_list.append([kind, a, b, r, 0.35])
+func ability_fx(kind: String, a: Vector2, b: Vector2, r: float, col: Color = Color(1, 0.9, 0.6)) -> void:
+	fx_list.append([kind, a, b, r, 0.45, col])
+	# dazu Funken in der Farbe der Fähigkeit
+	match kind:
+		"circle":
+			vfx.burst(a, col, clampi(int(r * 0.4), 14, 60), r * S * 4.0, 0.13, 0.45, 0.3, 0.0, true)
+		"puff":
+			vfx.burst(a, col, 20, 2.5, 0.25, 0.6, 0.6, 0.6)
+		"line":
+			vfx.trail(a, b, col, 5)
 
 
 func _draw_ability_fx(p) -> void:
-	var dt := get_physics_process_delta_time()
+	var dt := frame_dt
 	for i in range(fx_list.size() - 1, -1, -1):
 		var f: Array = fx_list[i]
 		f[4] = float(f[4]) - dt
 		if float(f[4]) <= 0.0:
 			fx_list.remove_at(i)
 			continue
-		var k: float = float(f[4]) / 0.35
-		var col := Color(1, 0.9, 0.6, 0.55 * k)
+		var k: float = float(f[4]) / 0.45
+		var base: Color = f[5]
+		var col := Color(base, 0.9 * k)
+		var rr: float = float(f[3])
 		match f[0]:
 			"circle":
-				fx_circle(f[1], float(f[3]) * (1.1 - 0.1 * k), Color(col, 0.25 * k), 0.06)
-				fx_ring(f[1], float(f[3]), 5.0, col)
+				# Schockwelle: wächst nach außen und verblasst
+				fx_circle(f[1], rr * (1.1 - 0.1 * k), Color(base, 0.22 * k), 0.06)
+				fx_ring(f[1], rr * (1.25 - 0.25 * k), 8.0 * k + 2.0, col)
+				fx_ring(f[1], rr * (0.6 + 0.6 * (1.0 - k)), 3.0, Color(base.lightened(0.5), 0.5 * k))
 			"line":
-				fx_line(f[1], f[2], float(f[3]) * 2.0 * k, col)
+				fx_line(f[1], f[2], rr * 2.0 * k, col)
+				fx_line(f[1], f[2], rr * 0.5 * k, Color(base.lightened(0.6), 0.7 * k), 0.06)
 			"cone":
 				var dir: Vector2 = (f[2] - f[1])
-				fx_sector(f[1], dir.angle(), 1.0, float(f[3]), Color(1, 0.3, 0.25, 0.45 * k), 0.06)
+				fx_sector(f[1], dir.angle(), 1.0, rr, Color(base, 0.5 * k), 0.06)
+				fx_ring(f[1], rr, 6.0, col, dir.angle() - 1.0, dir.angle() + 1.0)
 			"puff":
-				fx_ring(f[1], float(f[3]) + (1.0 - k) * 30.0, 4.0, Color(0.6, 0.5, 1.0, 0.8 * k))
+				fx_ring(f[1], rr + (1.0 - k) * 40.0, 5.0, col)
+				fx_circle(f[1], rr * 0.8, Color(base, 0.25 * k), 0.05)
 	# Dauer-Effekte am Helden
 	var a = p.ab
 	if a.stone_t > 0.0:

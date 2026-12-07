@@ -92,7 +92,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.main = self
 	layer.add_child(hud)
-	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args())
+	use_save = not autotest and not ("--shots" in OS.get_cmdline_user_args()) and not ("--vfx" in OS.get_cmdline_user_args())
 	var loaded := false
 	if use_save:
 		loaded = Save.read(self)
@@ -141,6 +141,8 @@ func _ready() -> void:
 		_run_autotest()
 	elif "--shots" in OS.get_cmdline_user_args():
 		_run_shots()
+	elif "--vfx" in OS.get_cmdline_user_args():
+		_run_vfx_shots()
 
 
 func _add_npc(role: String, n: String, pos: Vector2) -> void:
@@ -1097,6 +1099,71 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("user://shots/%s.png" % name)
 	print("shot ", name)
+
+
+# Nur die Fähigkeits-Effekte fotografieren (godot -- --vfx)
+func _run_vfx_shots() -> void:
+	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir() + "/shots")
+	view3d.time_of_day = 0.5
+	hud.help_open = false
+	if creation.open:
+		creation.finish()
+	hud.help_open = false
+	player.position = Vector2(1500, world.road_y(1500))
+	for sk in ["schwert", "zweihand", "dolch"]:
+		if player.skills.has(sk):
+			player.skills[sk]["lvl"] = 12
+	player.add_deed("berserker", 200)
+	player.add_deed("paladin", 200)
+	player.add_deed("runenmeister", 200)
+	player.add_deed("assassine", 200)
+	player.add_deed("gelehrter", 200)
+	hud.notice_t = 0.0
+	await get_tree().create_timer(2.0).timeout
+	_clear_enemies_near(player.position, 900.0)
+	var pos: Vector2 = player.position
+	var ids: Array = [] if "--invonly" in OS.get_cmdline_user_args() else ["wirbelhieb", "durchbohren", "zweiter_atem", "kriegsschrei", "lichtschlag", "heiliger_schild", "blutrausch", "rauchbombe", "runenbann", "weihe", "erdbeben", "schattenschritt"]
+	for id in ids:
+		_clear_enemies_near(pos, 900.0)
+		player.position = pos
+		player.facing = Vector2.RIGHT
+		for i in 3:
+			var ge = _spawn_enemy("goblin", 2, pos + Vector2(90, -50 + i * 50), -1)
+			ge.stun(5.0)
+		await get_tree().create_timer(0.9).timeout
+		player.st = player.max_st
+		player.ab.cd.clear()
+		if id == "erdbeben":
+			player.equipment["weapon"] = {"id": "zweihaender", "rarity": 0, "count": 1}
+		if id == "schattenschritt":
+			player.equipment["weapon"] = {"id": "dolch", "rarity": 0, "count": 1}
+		player.path_slots[0] = id
+		var slot := 4
+		var sl: Array = player.ab.slots()
+		for k in sl.size():
+			if sl[k] == id:
+				slot = k
+		var msg: String = player.ab.use(slot)
+		if msg != "":
+			print("vfx ", id, ": ", msg)
+		await get_tree().create_timer(0.15).timeout
+		await _shot("vfx_" + id)
+	# Wippen: Held steht still
+	_clear_enemies_near(pos, 900.0)
+	await get_tree().create_timer(2.0).timeout
+	await _shot("vfx_stand_a")
+	await get_tree().create_timer(0.45).timeout
+	await _shot("vfx_stand_b")
+	player.add_item("heiltrank", 0, 3, false)
+	player.add_item("krafttrank", 0, 1, false)
+	player.add_item("axt", 3, 1, false)
+	player.add_item("helm", 2, 1, false)
+	player.add_item("heilkraut", 0, 4, false)
+	inv.open_inv()
+	inv.sel = inv.NSLOT + 2
+	await get_tree().create_timer(0.5, true).timeout
+	await _shot("vfx_inventar")
+	get_tree().quit()
 
 
 func _run_shots() -> void:

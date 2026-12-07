@@ -381,6 +381,8 @@ func take_damage(amount: float, from, crit: bool) -> void:
 		main.player.ab.on_dealt(self, amount)
 	hp -= amount
 	flash = 0.12
+	if main.view3d != null and main.view3d.vfx != null and main.view3d.visible:
+		main.view3d.vfx.hit(position, crit, radius * 0.045 + 0.4)
 	main.damage_text(position + Vector2(0, -radius), amount, crit, false)
 	if from == main.player:
 		hurt_by_player = true
