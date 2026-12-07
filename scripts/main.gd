@@ -11,7 +11,7 @@ const Settlement = preload("res://scripts/settlement.gd")
 const FloatText = preload("res://scripts/float_text.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Save = preload("res://scripts/save.gd")
-const View3D = preload("res://scripts/view3d.gd")
+const View2D = preload("res://scripts/view2d.gd")
 const Settings = preload("res://scripts/settings.gd")
 const Menu = preload("res://scripts/menu.gd")
 const Loot = preload("res://scripts/loot.gd")
@@ -113,7 +113,7 @@ func _ready() -> void:
 		zone_counts[z] = 0
 	world.load_all_now(player.position)
 	_local_spawn(true)
-	view3d = View3D.new()
+	view3d = View2D.new()
 	add_child(view3d)
 	view3d.build(self)
 	if loaded:
@@ -448,7 +448,8 @@ func _physics_process(delta: float) -> void:
 		if first:
 			hud.show_zone(zone_name(), "Sicherer Ort" if lv <= 0 else "Gefahr: Stufe %d – %d" % [maxi(lv - 1, 1), lv + 1])
 	var k: float = clampf(float(lv) / 30.0, 0.0, 1.0)
-	darkness.color = Color(1, 1, 1).lerp(Color(0.78, 0.7, 0.76), k)
+	if not hd:
+		darkness.color = Color(1, 1, 1).lerp(Color(0.78, 0.7, 0.76), k)
 	# Anpassende KI: alle 5 s den Kampfstil auswerten
 	adapt_t -= delta
 	if adapt_t <= 0.0:
@@ -464,12 +465,13 @@ func set_hd(on: bool) -> void:
 	world.visible = not on
 	entities.visible = not on
 	effects.visible = not on
-	darkness.visible = not on
-	view3d.visible = on
+	view3d._set_visible_all(on)
 	if on:
 		view3d.cam.make_current()
 	else:
-		view3d.cam.clear_current(false)
+		for c in player.get_children():
+			if c is Camera2D:
+				(c as Camera2D).make_current()
 
 
 # ---------- Speichern ----------
@@ -1417,11 +1419,11 @@ func _run_land_shots() -> void:
 	_clear_enemies_near(player.position, 3000.0)
 	await get_tree().create_timer(1.5).timeout
 	await _shot("N_nacht_wald")
-	print("Nacht: sun ", view3d.sun.light_energy, " amb ", view3d.env.ambient_light_energy, " ", view3d.env.ambient_light_color, " vf ", view3d.env.volumetric_fog_density, " gloom ", view3d.gloom_cur)
+	print("Nacht: Farbe ", view3d.canvas_mod.color, " gloom ", view3d.gloom_cur)
 	teleport(world.camp_pos + Vector2(-300, 300))
 	await get_tree().create_timer(1.0).timeout
 	await _shot("N_nacht_dorf")
-	print("Nacht Dorf: sun ", view3d.sun.light_energy, " amb ", view3d.env.ambient_light_energy)
+	print("Nacht Dorf: Farbe ", view3d.canvas_mod.color)
 	get_tree().quit()
 
 
